@@ -1300,105 +1300,107 @@ namespace MaxyGames.UNode.Editors {
 				graph.EnableBreadcrumb(true);
 				pathbar.Add(graph);
 				var root = window.selectedTab.selectedGraphData.selectedRoot;
-				var function = new ClickableElement(root is MainGraphContainer ? $"[{graphData.MainGraphTitle}]" : root.Title) {
-					name = "path-element"
-				};
-				function.AddToClassList("path-function");
-				{
-					function.onClick = evt => {
-						if(graphData.currentCanvas == root) {
-							window.ChangeEditorSelection(root);
-						}
-						else {
-							graphData.currentCanvas = root;
-							SelectionChanged();
-							Refresh();
-							UpdatePosition();
-						}
+				if(root != null) {
+					var function = new ClickableElement(root is MainGraphContainer ? $"[{graphData.MainGraphTitle}]" : root.Title) {
+						name = "path-element"
 					};
-					function.AddManipulator(new ContextualMenuManipulator(evt => {
-						if(graphData.IsSupportMainGraph) {
-							evt.menu.AppendAction($"[{graphData.MainGraphTitle}]", (act) => {
-								if(graphData.selectedRoot != null || graphData.selectedGroup != null) {
-									graphData.ClearSelection();
-									graphData.currentCanvas = null;
-									Refresh();
-									UpdatePosition();
-								}
-								window.ChangeEditorSelection(null);
-							}, (act) => {
-								if(graphData.selectedRoot == null) {
-									return DropdownMenuAction.Status.Checked;
-								}
-								return DropdownMenuAction.Status.Normal;
-							});
-						}
-
-						List<NodeContainer> roots = new List<NodeContainer>();
-						roots.AddRange(graphData.graph.GetFunctions());
-						roots.Sort((x, y) => string.Compare(x.name, y.name, StringComparison.OrdinalIgnoreCase));
-						for(int i = 0; i < roots.Count; i++) {
-							var r = roots[i];
-							if(r == null)
-								continue;
-							evt.menu.AppendAction(r.name, (act) => {
-								if(graphData.currentCanvas == r) {
-									window.ChangeEditorSelection(r);
-								}
-								else {
-									graphData.currentCanvas = r;
-									SelectionChanged();
-									Refresh();
-									UpdatePosition();
-								}
-							}, (act) => {
-								if(r == graphData.selectedRoot) {
-									return DropdownMenuAction.Status.Checked;
-								}
-								return DropdownMenuAction.Status.Normal;
-							});
-						}
-					}));
-				}
-				function.ShowIcon(uNodeEditorUtility.GetTypeIcon(root == null ? typeof(TypeIcons.StateIcon) : typeof(TypeIcons.MethodIcon)));
-				pathbar.Add(function);
-				if(graphData.graph != null && graphData.selectedGroup != null) {
-					function.EnableBreadcrumb(true);
-					List<NodeObject> GN = new List<NodeObject>();
-					UGraphElement parent = graphData.selectedGroup;
-					while(parent != null) {
-						if(parent is NodeObject parentNode) {
-							if(parentNode.node is ISuperNode) {
-								GN.Add(parentNode);
+					function.AddToClassList("path-function");
+					{
+						function.onClick = evt => {
+							if(graphData.currentCanvas == root) {
+								window.ChangeEditorSelection(root);
 							}
-							if(parentNode.node is INodeWithCustomCanvas canvas) {
-								parent = canvas.ParentCanvas;
-								continue;
-							}
-						}
-						else if(parent is NodeContainer) {
-							break;
-						}
-						parent = parent.parent;
-					}
-					for(int i = GN.Count - 1; i >= 0; i--) {
-						var nestedGraph = GN[i];
-						var element = new ClickableElement(nestedGraph.GetTitle()) {
-							name = "path-element",
-							onClick = (_) => {
-								window.ChangeEditorSelection(nestedGraph, false);
-								if(graphData.selectedGroup != nestedGraph) {
-									graphData.currentCanvas = nestedGraph;
-									Refresh();
-									UpdatePosition();
-								}
+							else {
+								graphData.currentCanvas = root;
+								SelectionChanged();
+								Refresh();
+								UpdatePosition();
 							}
 						};
-						element.AddToClassList("path-nested");
-						element.ShowIcon(uNodeEditorUtility.GetTypeIcon(nestedGraph.GetNodeIcon()));
-						pathbar.Add(element);
-						if(i != 0) {
-							element.EnableBreadcrumb(true);
+						function.AddManipulator(new ContextualMenuManipulator(evt => {
+							if(graphData.IsSupportMainGraph) {
+								evt.menu.AppendAction($"[{graphData.MainGraphTitle}]", (act) => {
+									if(graphData.selectedRoot != null || graphData.selectedGroup != null) {
+										graphData.ClearSelection();
+										graphData.currentCanvas = null;
+										Refresh();
+										UpdatePosition();
+									}
+									window.ChangeEditorSelection(null);
+								}, (act) => {
+									if(graphData.selectedRoot == null) {
+										return DropdownMenuAction.Status.Checked;
+									}
+									return DropdownMenuAction.Status.Normal;
+								});
+							}
+
+							List<NodeContainer> roots = new List<NodeContainer>();
+							roots.AddRange(graphData.graph.GetFunctions());
+							roots.Sort((x, y) => string.Compare(x.name, y.name, StringComparison.OrdinalIgnoreCase));
+							for(int i = 0; i < roots.Count; i++) {
+								var r = roots[i];
+								if(r == null)
+									continue;
+								evt.menu.AppendAction(r.name, (act) => {
+									if(graphData.currentCanvas == r) {
+										window.ChangeEditorSelection(r);
+									}
+									else {
+										graphData.currentCanvas = r;
+										SelectionChanged();
+										Refresh();
+										UpdatePosition();
+									}
+								}, (act) => {
+									if(r == graphData.selectedRoot) {
+										return DropdownMenuAction.Status.Checked;
+									}
+									return DropdownMenuAction.Status.Normal;
+								});
+							}
+						}));
+					}
+					function.ShowIcon(uNodeEditorUtility.GetTypeIcon(root == null ? typeof(TypeIcons.StateIcon) : typeof(TypeIcons.MethodIcon)));
+					pathbar.Add(function);
+					if(graphData.graph != null && graphData.selectedGroup != null) {
+						function.EnableBreadcrumb(true);
+						List<NodeObject> GN = new List<NodeObject>();
+						UGraphElement parent = graphData.selectedGroup;
+						while(parent != null) {
+							if(parent is NodeObject parentNode) {
+								if(parentNode.node is ISuperNode) {
+									GN.Add(parentNode);
+								}
+								if(parentNode.node is INodeWithCustomCanvas canvas) {
+									parent = canvas.ParentCanvas;
+									continue;
+								}
+							}
+							else if(parent is NodeContainer) {
+								break;
+							}
+							parent = parent.parent;
+						}
+						for(int i = GN.Count - 1; i >= 0; i--) {
+							var nestedGraph = GN[i];
+							var element = new ClickableElement(nestedGraph.GetTitle()) {
+								name = "path-element",
+								onClick = (_) => {
+									window.ChangeEditorSelection(nestedGraph, false);
+									if(graphData.selectedGroup != nestedGraph) {
+										graphData.currentCanvas = nestedGraph;
+										Refresh();
+										UpdatePosition();
+									}
+								}
+							};
+							element.AddToClassList("path-nested");
+							element.ShowIcon(uNodeEditorUtility.GetTypeIcon(nestedGraph.GetNodeIcon()));
+							pathbar.Add(element);
+							if(i != 0) {
+								element.EnableBreadcrumb(true);
+							}
 						}
 					}
 				}
