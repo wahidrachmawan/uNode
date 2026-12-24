@@ -1276,6 +1276,7 @@ namespace MaxyGames.UNode.Editors {
 			return CG.Generate(new CG.GeneratorSetting(source) {
 				fullTypeName = preferenceData.generatorData.fullTypeName,
 				fullComment = preferenceData.generatorData.fullComment,
+				dontIncludeSummary = preferenceData.generatorData.dontIncludeSummary,
 				generationMode = preferenceData.generatorData.generationMode,
 				runtimeOptimization = preferenceData.generatorData.optimizeRuntimeCode && uNodeUtility.IsProVersion,
 				debugScript = debug,
@@ -1308,6 +1309,7 @@ namespace MaxyGames.UNode.Editors {
 			return CG.Generate(new CG.GeneratorSetting(source) {
 				fullTypeName = preferenceData.generatorData.fullTypeName,
 				fullComment = false,
+				dontIncludeSummary = preferenceData.generatorData.dontIncludeSummary,
 				generationMode = GenerationKind.Compatibility,
 				runtimeOptimization = false,
 				debugScript = debug,
@@ -1364,6 +1366,7 @@ namespace MaxyGames.UNode.Editors {
 								var settings = new CG.GeneratorSetting(graphAsset as Object) {
 									fullTypeName = true /*preferenceData.generatorData.fullTypeName*/,
 									fullComment = false /*preferenceData.generatorData.fullComment*/,
+									dontIncludeSummary = preferenceData.generatorData.dontIncludeSummary,
 									generationMode = preferenceData.generatorData.generationMode,
 									runtimeOptimization = preferenceData.generatorData.optimizeRuntimeCode && uNodeUtility.IsProVersion,
 									//debugScript = debug,
@@ -1431,6 +1434,7 @@ namespace MaxyGames.UNode.Editors {
 			return CG.Generate(new CG.GeneratorSetting(source) {
 				fullTypeName = true /*preferenceData.generatorData.fullTypeName*/,
 				fullComment = false /*preferenceData.generatorData.fullComment*/,
+				dontIncludeSummary = preferenceData.generatorData.dontIncludeSummary,
 				generationMode = preferenceData.generatorData.generationMode,
 				runtimeOptimization = preferenceData.generatorData.optimizeRuntimeCode && uNodeUtility.IsProVersion,
 				debugScript = debug,

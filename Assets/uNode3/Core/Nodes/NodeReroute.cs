@@ -82,7 +82,8 @@ namespace MaxyGames.UNode.Nodes {
 				return typeof(object);
 			if(input.UseDefaultValue) {
 				if(input.DefaultValue.IsTargetingValue && output.hasValidConnections) {
-					return output.connections.First(c => c.isValid).input.type;
+					var other = output.connections.First(c => c.isValid).input;
+					return other.IsDynamicType ? other.StaticType : other.type;
 				}
 			}
 			return input.ValueType;

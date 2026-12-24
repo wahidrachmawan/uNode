@@ -30,14 +30,488 @@ namespace MaxyGames.UNode.Editors {
 				public bool isAllNodes;
 			}
 
+			class CopiedFunctionData {
+				public string name;
+				public FunctionModifier modifier;
+				public SerializedType returnType;
+				public List<ParameterData> parameters;
+				public GenericParameterData[] genericParameters;
+				public List<AttributeData> attributes;
+			}
+
+			class CopiedVariableData {
+				public string name;
+				public SerializedValue serializedValue;
+				public FieldModifier modifier;
+				public List<AttributeData> attributes;
+				public bool alwaysOverride;
+			}
+
+			class CopiedPropertyData {
+				public string name;
+				public SerializedType type;
+				public PropertyModifier modifier;
+				public FunctionModifier getterModifier;
+				public FunctionModifier setterModifier;
+				public PropertyAccessorKind accessor;
+				public List<AttributeData> attributes;
+				public List<AttributeData> fieldAttributes;
+				public List<AttributeData> getterAttributes;
+				public List<AttributeData> setterAttributes;
+				public CopiedFunctionData getter;
+				public CopiedFunctionData setter;
+			}
+
+			class CopiedConstructorData {
+				public string name;
+				public List<ParameterData> parameters;
+				public ConstructorModifier modifier;
+				public ConstructorInitializer initializerType;
+			}
+
+			class CopiedNodeContainerData {
+				public Type containerType;
+				public string name;
+			}
+
+			public enum ClipboardKind {
+				None,
+				Variable,
+				Property,
+				Function,
+				Constructor,
+				NodeContainer,
+				Attribute,
+				Namespace,
+				ScriptType,
+			}
+
 			struct PasteOption {
 				public bool removeOtherConnections;
 			}
 
 			private static CopiedData data;
+			private static ClipboardKind copiedKind = ClipboardKind.None;
+			private static object copiedPayload;
 
 			public static bool HasCopiedData => data != null;
 			public static bool IsCopiedNodes => data != null && data.isAllNodes;
+			public static ClipboardKind CopiedKind => copiedKind;
+			public static bool HasCopiedFunction => copiedKind == ClipboardKind.Function && copiedPayload is CopiedFunctionData;
+
+			internal static void SetExternalClipboard(ClipboardKind kind) {
+				copiedKind = kind;
+				copiedPayload = null;
+			}
+
+			/// <summary>
+			/// Copy the signature of a function (name, modifier, return type, parameters, generic parameters and attributes) without its node contents.
+			/// </summary>
+			public static void CopyFunction(Function function) {
+				if(function == null)
+					throw new ArgumentNullException(nameof(function));
+				copiedPayload = CaptureFunction(function);
+				copiedKind = ClipboardKind.Function;
+			}
+
+			/// <summary>
+			/// Paste the copied function signature into a function container.
+			/// The new function contains only its entry node, any node contents must be built manually.
+			/// </summary>
+			public static Function PasteFunction(FunctionContainer container, Action<Function> postAction = null) {
+				if(container == null)
+					throw new ArgumentNullException(nameof(container));
+				if(copiedKind != ClipboardKind.Function || copiedPayload is not CopiedFunctionData copied)
+					throw new Exception("There's no copied function to paste.");
+				string name = string.IsNullOrEmpty(copied.name) ? "NewFunction" : copied.name;
+				name = uNodeUtility.AutoCorrectName(name);
+				var graphContainer = container.graphContainer;
+				if(graphContainer != null && HasFunctionConflict(graphContainer, name, copied.parameters, copied.genericParameters)) {
+					string baseName = name;
+					int index = 1;
+					while(HasFunctionConflict(graphContainer, name = baseName + index, copied.parameters, copied.genericParameters)) {
+						index++;
+					}
+				}
+				var returnType = copied.returnType != null ? new SerializedType(copied.returnType) : new SerializedType(typeof(void));
+				var parameters = DuplicateFunctionParameters(copied.parameters);
+				var genericParameters = DuplicateGenericParameters(copied.genericParameters);
+				var attributes = SerializerUtility.Duplicate(copied.attributes) ?? new List<AttributeData>();
+				var modifier = CopyFunctionModifier(copied.modifier);
+				uNodeEditorUtility.RegisterUndo(graphContainer, "Paste Function: " + name);
+				Function function = null;
+				NodeEditorUtility.AddNewFunction(container, name, returnType.type ?? typeof(void), parameters, null, f => {
+					function = f;
+					f.returnType = returnType;
+					f.modifier = modifier;
+					f.genericParameters = genericParameters;
+					f.attributes = attributes;
+					postAction?.Invoke(f);
+				});
+				function.Entry.EnsureRegistered();
+				return function;
+			}
+
+			private static FunctionModifier CopyFunctionModifier(FunctionModifier source) {
+				if(source == null)
+					return new FunctionModifier();
+				return SerializerUtility.Duplicate(source) ?? new FunctionModifier();
+			}
+
+			private static List<ParameterData> DuplicateFunctionParameters(List<ParameterData> source) {
+				if(source == null || source.Count == 0)
+					return new List<ParameterData>();
+				return SerializerUtility.Duplicate(source) ?? new List<ParameterData>();
+			}
+
+			private static GenericParameterData[] DuplicateGenericParameters(GenericParameterData[] source) {
+				if(source == null || source.Length == 0)
+					return new GenericParameterData[0];
+				return SerializerUtility.Duplicate(source) ?? new GenericParameterData[0];
+			}
+
+			private static bool HasFunctionConflict(IGraph graph, string name, List<ParameterData> parameters, GenericParameterData[] genericParameters) {
+				Type[] parameterTypes = parameters != null && parameters.Count > 0 ?
+					parameters.Select(p => p != null && p.Type != null ? (p.isByRef ? p.Type.MakeByRefType() : p.Type) : typeof(object)).ToArray() :
+					Type.EmptyTypes;
+				int genericCount = genericParameters != null ? genericParameters.Length : 0;
+				return graph.GetFunction(name, genericCount, parameterTypes) != null;
+			}
+
+			private static CopiedFunctionData CaptureFunction(Function function) {
+				if(function == null)
+					return null;
+				return new CopiedFunctionData() {
+					name = function.name,
+					modifier = CopyFunctionModifier(function.modifier),
+					returnType = function.returnType != null ? new SerializedType(function.returnType) : new SerializedType(typeof(void)),
+					parameters = DuplicateFunctionParameters(function.parameters),
+					genericParameters = DuplicateGenericParameters(function.genericParameters),
+					attributes = DuplicateAttributeList(function.attributes),
+				};
+			}
+
+			private static List<AttributeData> DuplicateAttributeList(List<AttributeData> source) {
+				if(source == null || source.Count == 0)
+					return new List<AttributeData>();
+				return SerializerUtility.Duplicate(source) ?? new List<AttributeData>();
+			}
+
+			private static Type[] GetParameterTypes(List<ParameterData> parameters) {
+				if(parameters == null || parameters.Count == 0)
+					return Type.EmptyTypes;
+				return parameters.Select(p => p == null || p.Type == null ? typeof(object) : (p.isByRef ? p.Type.MakeByRefType() : p.Type)).ToArray();
+			}
+
+			/// <summary>
+			/// Copy all data of a variable without its references.
+			/// </summary>
+			public static void CopyVariable(Variable variable) {
+				if(variable == null)
+					throw new ArgumentNullException(nameof(variable));
+				copiedPayload = new CopiedVariableData() {
+					name = variable.name,
+					serializedValue = SerializerUtility.Duplicate(variable.serializedValue),
+					modifier = variable.modifier != null ? SerializerUtility.Duplicate(variable.modifier) : new FieldModifier(),
+					attributes = DuplicateAttributeList(variable.attributes),
+					alwaysOverride = variable.alwaysOverride,
+				};
+				copiedKind = ClipboardKind.Variable;
+			}
+
+			/// <summary>
+			/// Paste the copied variable into a variable container. Local containers get local variable settings, graph containers get class variable settings.
+			/// </summary>
+			public static Variable PasteVariable(VariableContainer container, Action<Variable> postAction = null) {
+				if(container == null)
+					throw new ArgumentNullException(nameof(container));
+				if(copiedKind != ClipboardKind.Variable || copiedPayload is not CopiedVariableData copied)
+					throw new Exception("There's no copied variable to paste.");
+				var graphContainer = container.graphContainer;
+				if(graphContainer is not IGraphWithVariables)
+					return null;
+				var graph = graphContainer.GraphData;
+				if(graph == null || !graph.CanAddVariable())
+					return null;
+				string name = string.IsNullOrEmpty(copied.name) ? "newVariable" : copied.name;
+				name = GraphEditorUtility.GetUniqueName(name, graph);
+				uNodeEditorUtility.RegisterUndo(graphContainer, "Paste Variable: " + name);
+				var variable = new Variable() {
+					name = name,
+					serializedValue = copied.serializedValue != null ? SerializerUtility.Duplicate(copied.serializedValue) : new SerializedValue(),
+					modifier = copied.modifier != null ? SerializerUtility.Duplicate(copied.modifier) : new FieldModifier(),
+					attributes = DuplicateAttributeList(copied.attributes),
+					alwaysOverride = copied.alwaysOverride,
+					resetOnEnter = container != graph.variableContainer,
+				};
+				container.AddChild(variable);
+				EditorReflectionUtility.UpdateRuntimeType(container.graphContainer);
+				postAction?.Invoke(variable);
+				return variable;
+			}
+
+			/// <summary>
+			/// Copy all data of a property without its accessor node contents.
+			/// </summary>
+			public static void CopyProperty(Property property) {
+				if(property == null)
+					throw new ArgumentNullException(nameof(property));
+				copiedPayload = new CopiedPropertyData() {
+					name = property.name,
+					type = property.type != null ? new SerializedType(property.type) : new SerializedType(typeof(object)),
+					modifier = property.modifier != null ? SerializerUtility.Duplicate(property.modifier) : new PropertyModifier(),
+					getterModifier = CopyFunctionModifier(property.getterModifier),
+					setterModifier = CopyFunctionModifier(property.setterModifier),
+					accessor = property.accessor,
+					attributes = DuplicateAttributeList(property.attributes),
+					fieldAttributes = DuplicateAttributeList(property.fieldAttributes),
+					getterAttributes = DuplicateAttributeList(property.getterAttributes),
+					setterAttributes = DuplicateAttributeList(property.setterAttributes),
+					getter = CaptureFunction(property.getRoot),
+					setter = CaptureFunction(property.setRoot),
+				};
+				copiedKind = ClipboardKind.Property;
+			}
+
+			/// <summary>
+			/// Paste the copied property into a property container. Custom getter and setter functions keep only their signature and entry node.
+			/// </summary>
+			public static Property PasteProperty(PropertyContainer container, Action<Property> postAction = null) {
+				if(container == null)
+					throw new ArgumentNullException(nameof(container));
+				if(copiedKind != ClipboardKind.Property || copiedPayload is not CopiedPropertyData copied)
+					throw new Exception("There's no copied property to paste.");
+				var graphContainer = container.graphContainer;
+				if(graphContainer is not IGraphWithProperties)
+					return null;
+				var graph = graphContainer.GraphData;
+				if(graph == null || !graph.CanAddProperty())
+					return null;
+				string name = string.IsNullOrEmpty(copied.name) ? "newProperty" : copied.name;
+				name = GraphEditorUtility.GetUniqueName(name, graph);
+				uNodeEditorUtility.RegisterUndo(graphContainer, "Paste Property: " + name);
+				var property = new Property() {
+					name = name,
+					type = copied.type != null ? new SerializedType(copied.type) : new SerializedType(typeof(object)),
+					modifier = copied.modifier != null ? SerializerUtility.Duplicate(copied.modifier) : new PropertyModifier(),
+					getterModifier = CopyFunctionModifier(copied.getterModifier),
+					setterModifier = CopyFunctionModifier(copied.setterModifier),
+					accessor = copied.accessor,
+					attributes = DuplicateAttributeList(copied.attributes),
+					fieldAttributes = DuplicateAttributeList(copied.fieldAttributes),
+					getterAttributes = DuplicateAttributeList(copied.getterAttributes),
+					setterAttributes = DuplicateAttributeList(copied.setterAttributes),
+				};
+				container.AddChild(property);
+				if(copied.getter != null) {
+					property.getRoot = CreatePropertyAccessor(property, copied.getter);
+				}
+				if(copied.setter != null) {
+					property.setRoot = CreatePropertyAccessor(property, copied.setter);
+				}
+				EditorReflectionUtility.UpdateRuntimeType(container.graphContainer);
+				postAction?.Invoke(property);
+				return property;
+			}
+
+			private static Function CreatePropertyAccessor(Property property, CopiedFunctionData copied) {
+				var function = new Function();
+				function.name = string.IsNullOrEmpty(copied.name) ? "Getter" : copied.name;
+				function.returnType = copied.returnType != null ? new SerializedType(copied.returnType) : new SerializedType(typeof(void));
+				function.modifier = CopyFunctionModifier(copied.modifier);
+				function.parameters = DuplicateFunctionParameters(copied.parameters);
+				function.genericParameters = DuplicateGenericParameters(copied.genericParameters);
+				function.attributes = DuplicateAttributeList(copied.attributes);
+				property.AddChild(function);
+				function.Entry.EnsureRegistered();
+				return function;
+			}
+
+			/// <summary>
+			/// Copy a constructor signature without its node contents.
+			/// </summary>
+			public static void CopyConstructor(Constructor constructor) {
+				if(constructor == null)
+					throw new ArgumentNullException(nameof(constructor));
+				copiedPayload = new CopiedConstructorData() {
+					name = constructor.name,
+					parameters = DuplicateFunctionParameters(constructor.parameters),
+					modifier = constructor.modifier != null ? SerializerUtility.Duplicate(constructor.modifier) : new ConstructorModifier(),
+					initializerType = constructor.InitializerType,
+				};
+				copiedKind = ClipboardKind.Constructor;
+			}
+
+			/// <summary>
+			/// Paste the copied constructor into a constructor container. The new constructor contains only its entry node.
+			/// </summary>
+			public static Constructor PasteConstructor(ConstructorContainer container, Action<Constructor> postAction = null) {
+				if(container == null)
+					throw new ArgumentNullException(nameof(container));
+				if(copiedKind != ClipboardKind.Constructor || copiedPayload is not CopiedConstructorData copied)
+					throw new Exception("There's no copied constructor to paste.");
+				var graphContainer = container.graphContainer;
+				if(graphContainer is not IGraphWithConstructors)
+					return null;
+				var graph = graphContainer.GraphData;
+				if(graph == null || !graph.CanAddConstructor())
+					return null;
+				var copiedTypes = GetParameterTypes(copied.parameters);
+				foreach(var existing in container.collections) {
+					if(existing == null || existing.parameters == null || existing.parameters.Count != copiedTypes.Length)
+						continue;
+					bool same = true;
+					for(int i = 0; i < copiedTypes.Length; i++) {
+						var existingType = existing.parameters[i] != null && existing.parameters[i].Type != null ? existing.parameters[i].Type : typeof(object);
+						if(!ReflectionUtils.IsTypeEqual(existingType, copiedTypes[i])) {
+							same = false;
+							break;
+						}
+					}
+					if(same) {
+						EditorUtility.DisplayDialog("Paste Constructor", "A constructor with the same parameters already exists.", "OK");
+						return null;
+					}
+				}
+				string name = string.IsNullOrEmpty(copied.name) ? "NewConstructor" : copied.name;
+				uNodeEditorUtility.RegisterUndo(graphContainer, "Paste Constructor: " + name);
+				Constructor ctor = null;
+				NodeEditorUtility.AddNewConstructor(container, name, c => {
+					ctor = c;
+					c.parameters = DuplicateFunctionParameters(copied.parameters);
+					c.modifier = copied.modifier != null ? SerializerUtility.Duplicate(copied.modifier) : new ConstructorModifier();
+					c.InitializerType = copied.initializerType;
+					postAction?.Invoke(c);
+				});
+				ctor.Entry.EnsureRegistered();
+				return ctor;
+			}
+
+			/// <summary>
+			/// Copy an event graph container. Only its type and name are copied.
+			/// </summary>
+			public static void CopyNodeContainer(NodeContainer container) {
+				if(container == null)
+					throw new ArgumentNullException(nameof(container));
+				if(container is MainGraphContainer)
+					throw new Exception("Can't copy the main graph container.");
+				copiedPayload = new CopiedNodeContainerData() {
+					containerType = container.GetType(),
+					name = container.name,
+				};
+				copiedKind = ClipboardKind.NodeContainer;
+			}
+
+			/// <summary>
+			/// Paste an event graph container with an entry node only.
+			/// </summary>
+			public static NodeContainer PasteNodeContainer(UGraphElement parent, Action<NodeContainer> postAction = null) {
+				if(parent == null)
+					throw new ArgumentNullException(nameof(parent));
+				if(copiedKind != ClipboardKind.NodeContainer || copiedPayload is not CopiedNodeContainerData copied)
+					throw new Exception("There's no copied event graph to paste.");
+				var graphContainer = parent.graphContainer;
+				if(graphContainer is not IGraphWithEventGraph)
+					return null;
+				var graph = graphContainer.GraphData;
+				if(graph == null)
+					return null;
+				if(copied.containerType == null ||
+					copied.containerType == typeof(MainGraphContainer) ||
+					!typeof(NodeContainer).IsAssignableFrom(copied.containerType))
+					return null;
+				NodeContainer container;
+				try {
+					container = ReflectionUtils.CreateInstance(copied.containerType) as NodeContainer;
+				}
+				catch {
+					container = null;
+				}
+				if(container == null)
+					return null;
+				string baseName = uNodeUtility.AutoCorrectName(string.IsNullOrEmpty(copied.name) ? "NewEventGraph" : copied.name);
+				string name = baseName;
+				int index = 0;
+				var existing = graph.eventGraphContainer.GetObjectsInChildren<NodeContainer>(true);
+				while(existing.Any(c => c != null && c.name == name)) {
+					name = baseName + (++index);
+				}
+				uNodeEditorUtility.RegisterUndo(graphContainer, "Paste Event Graph: " + name);
+				container.name = name;
+				parent.AddChild(container);
+				if(container is NodeContainerWithEntry containerWithEntry) {
+					var entry = containerWithEntry.Entry;
+					if(entry != null && entry.nodeObject != null) {
+						entry.nodeObject.EnsureRegistered();
+					}
+				}
+				EditorReflectionUtility.UpdateRuntimeType(parent);
+				postAction?.Invoke(container);
+				return container;
+			}
+
+			/// <summary>
+			/// Copy a single attribute data.
+			/// </summary>
+			public static void CopyAttribute(AttributeData attribute) {
+				if(attribute == null)
+					throw new ArgumentNullException(nameof(attribute));
+				copiedPayload = SerializerUtility.Duplicate(attribute);
+				copiedKind = ClipboardKind.Attribute;
+			}
+
+			/// <summary>
+			/// Paste the copied attribute at the end of the target list.
+			/// </summary>
+			public static bool PasteAttribute(List<AttributeData> target, UnityEngine.Object undoObject = null) {
+				if(target == null)
+					return false;
+				if(copiedKind != ClipboardKind.Attribute || copiedPayload is not AttributeData copied)
+					return false;
+				var attribute = SerializerUtility.Duplicate(copied);
+				if(attribute == null)
+					return false;
+				uNodeEditorUtility.RegisterUndo(undoObject, "Paste Attribute");
+				target.Add(attribute);
+				return true;
+			}
+
+			/// <summary>
+			/// Copy a using namespace string.
+			/// </summary>
+			public static void CopyNamespace(string name) {
+				if(string.IsNullOrEmpty(name))
+					return;
+				copiedPayload = name;
+				copiedKind = ClipboardKind.Namespace;
+			}
+
+			/// <summary>
+			/// Paste the copied using namespace into the target list. Duplicates are skipped.
+			/// </summary>
+			public static bool PasteNamespace(IList<string> target, UnityEngine.Object undoObject = null) {
+				if(target == null)
+					return false;
+				if(copiedKind != ClipboardKind.Namespace || copiedPayload is not string name)
+					return false;
+				if(string.IsNullOrEmpty(name) || target.Contains(name))
+					return false;
+				uNodeEditorUtility.RegisterUndo(undoObject, "Paste Namespace: " + name);
+				target.Add(name);
+				return true;
+			}
+
+			public static AttributeData GetCopiedAttribute() {
+				if(copiedKind == ClipboardKind.Attribute && copiedPayload is AttributeData copied)
+					return SerializerUtility.Duplicate(copied);
+				return null;
+			}
+
+			public static string GetCopiedNamespace() {
+				if(copiedKind == ClipboardKind.Namespace && copiedPayload is string name)
+					return name;
+				return null;
+			}
 
 			public static void Duplicate(UGraphElement element) {
 				var data = DoCopy(element);

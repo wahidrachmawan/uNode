@@ -2142,6 +2142,8 @@ namespace MaxyGames {
 		public static string Summary(string contents) {
 			if(string.IsNullOrEmpty(contents))
 				return contents;
+			if(dontIncludeSummary)
+				return string.Empty;
 			if(contents.Contains('\n')) {
 				return "/// <summary>".AddLineInEnd() +
 						"/// " + contents.Replace("\n", "\n" + "/// ").AddLineInEnd() +

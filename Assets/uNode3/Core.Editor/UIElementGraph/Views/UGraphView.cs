@@ -213,6 +213,19 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		#region Drag Handler
+		private NodeObject GetNodeObjectAt(Vector2 screenPosition) {
+			if(panel == null) return null;
+			var picked = new List<VisualElement>();
+			panel.PickAll(screenPosition, picked);
+			foreach(var element in picked) {
+				var view = element.GetFirstAncestorOfType<UNodeView>();
+				if(view != null && view.nodeObject != null) {
+					return view.nodeObject;
+				}
+			}
+			return null;
+		}
+
 		private void DragHandleObject(Object obj, Vector2 position, Vector2 menuPosition) {
 			if(obj is GraphAsset graphAsset) {
 				//Create Liked macro from dragable macros.
@@ -257,6 +270,27 @@ namespace MaxyGames.UNode.Editors {
 			}
 
 			menu.ShowAsContext();
+		}
+
+		private bool TryShowDragHandlerMenu(object draggedValue, Vector2 position, Vector2 menuPosition) {
+			var dragData = new DragHandlerDataForGraphElement() {
+				draggedValue = draggedValue,
+				droppedTarget = GetNodeObjectAt(menuPosition) ?? graphData.currentCanvas,
+				graphEditor = graphEditor,
+				mousePositionOnCanvas = position,
+				mousePositionOnScreen = menuPosition,
+			};
+			GenericMenu menu = new GenericMenu();
+			DragHandlerMenu.Instances.ForEach(handler => {
+				if(handler.IsValid(dragData)) {
+					menu.AppendMenu(handler.GetMenuItems(dragData));
+				}
+			});
+			if(menu.GetItemCount() == 0) {
+				return false;
+			}
+			menu.ShowAsContext();
+			return true;
 		}
 
 		private void DragHandleMember(FieldInfo member, Vector2 position) {
@@ -466,7 +500,7 @@ namespace MaxyGames.UNode.Editors {
 					GenericMenu menu = new GenericMenu();
 					var dragData = new DragHandlerDataForGraphElement() {
 						draggedValue = element,
-						droppedTarget = graphData.currentCanvas,
+						droppedTarget = GetNodeObjectAt(iPOS) ?? graphData.currentCanvas,
 						graphEditor = graphEditor,
 						mousePositionOnCanvas = mPos,
 						mousePositionOnScreen = iPOS,
@@ -657,6 +691,10 @@ namespace MaxyGames.UNode.Editors {
 						#region MemberInfo
 						if(generic is MemberInfo) {
 							if(generic is Type) {
+								if(TryShowDragHandlerMenu(generic, mPos, iPOS)) {
+									DragAndDrop.SetGenericData("uNode", null);
+									return;
+								}
 								DragHandleMember(generic as Type, mPos, topMPos);
 							}
 							else if(generic is FieldInfo) {
@@ -1253,6 +1291,16 @@ namespace MaxyGames.UNode.Editors {
 					}, DropdownMenuAction.AlwaysEnabled);
 				}
 
+				if(graphEditor.canvasData.SupportFunction &&
+					graphEditor.graphData.IsInMainGraph &&
+					graphEditor.graphData.graphData.CanAddFunction() &&
+					selection.Count > 0 &&
+					selection.Any(s => (s is UNodeView view) && !view.isBlock)) {
+					evt.menu.AppendAction("Selection to function", (e) => {
+						SelectionToFunction(clickedPos);
+					}, DropdownMenuAction.AlwaysEnabled);
+				}
+
 				evt.menu.AppendAction("Take Screenshot", (e) => {
 					CaptureGraphScreenshot();
 				}, DropdownMenuAction.AlwaysEnabled);
@@ -1295,6 +1343,68 @@ namespace MaxyGames.UNode.Editors {
 				else {
 					evt.menu.AppendAction("Paste", null, DropdownMenuAction.AlwaysDisabled);
 					evt.menu.AppendAction("Paste with connections", null, DropdownMenuAction.AlwaysDisabled);
+				}
+				if(graphData.graphData != null) {
+					switch(GraphEditorUtility.CopyPaste.CopiedKind) {
+						case GraphEditorUtility.CopyPaste.ClipboardKind.Variable:
+							if(graphData.graphData.CanAddVariable()) {
+								evt.menu.AppendAction("Paste Variable", (e) => {
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Paste Variable");
+									var variable = GraphEditorUtility.CopyPaste.PasteVariable(graphData.graphData.variableContainer);
+									if(variable != null) {
+										uNodeGUIUtility.GUIChanged(graphData.graph, UIChangeType.Important);
+										graphEditor.Refresh();
+									}
+								}, DropdownMenuAction.AlwaysEnabled);
+							}
+							break;
+						case GraphEditorUtility.CopyPaste.ClipboardKind.Property:
+							if(graphData.graphData.CanAddProperty()) {
+								evt.menu.AppendAction("Paste Property", (e) => {
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Paste Property");
+									var property = GraphEditorUtility.CopyPaste.PasteProperty(graphData.graphData.propertyContainer);
+									if(property != null) {
+										uNodeGUIUtility.GUIChanged(graphData.graph, UIChangeType.Important);
+										graphEditor.Refresh();
+									}
+								}, DropdownMenuAction.AlwaysEnabled);
+							}
+							break;
+						case GraphEditorUtility.CopyPaste.ClipboardKind.Function:
+							if(graphData.graphData.CanAddFunction()) {
+								evt.menu.AppendAction("Paste Function", (e) => {
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Paste Function");
+									GraphEditorUtility.CopyPaste.PasteFunction(graphData.graphData.functionContainer);
+									uNodeGUIUtility.GUIChanged(graphData.graph, UIChangeType.Important);
+									graphEditor.Refresh();
+								}, DropdownMenuAction.AlwaysEnabled);
+							}
+							break;
+						case GraphEditorUtility.CopyPaste.ClipboardKind.Constructor:
+							if(graphData.graphData.CanAddConstructor()) {
+								evt.menu.AppendAction("Paste Constructor", (e) => {
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Paste Constructor");
+									var ctor = GraphEditorUtility.CopyPaste.PasteConstructor(graphData.graphData.constructorContainer);
+									if(ctor != null) {
+										uNodeGUIUtility.GUIChanged(graphData.graph, UIChangeType.Important);
+										graphEditor.Refresh();
+									}
+								}, DropdownMenuAction.AlwaysEnabled);
+							}
+							break;
+						case GraphEditorUtility.CopyPaste.ClipboardKind.NodeContainer:
+							if(graphData.graphData is IGraphWithEventGraph) {
+								evt.menu.AppendAction("Paste Event Graph", (e) => {
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Paste Event Graph");
+									var container = GraphEditorUtility.CopyPaste.PasteNodeContainer(graphData.graphData.eventGraphContainer);
+									if(container != null) {
+										uNodeGUIUtility.GUIChanged(graphData.graph, UIChangeType.Important);
+										graphEditor.Refresh();
+									}
+								}, DropdownMenuAction.AlwaysEnabled);
+							}
+							break;
+					}
 				}
 				if(graphData.selectedNodes.Any()) {
 					evt.menu.AppendAction("Delete", (e) => {
@@ -1543,6 +1653,14 @@ namespace MaxyGames.UNode.Editors {
 						if(graphEditor.canvasData.SupportMacro) {
 							evt.menu.AppendAction("Selection to macro", (e) => {
 								SelectionToMacro(clickedPos);
+							}, DropdownMenuAction.AlwaysEnabled);
+						}
+
+						if(graphEditor.canvasData.SupportFunction &&
+							graphEditor.graphData.IsInMainGraph &&
+							graphEditor.graphData.graphData.CanAddFunction()) {
+							evt.menu.AppendAction("Selection to function", (e) => {
+								SelectionToFunction(clickedPos);
 							}, DropdownMenuAction.AlwaysEnabled);
 						}
 

@@ -25,6 +25,16 @@ namespace MaxyGames.UNode.Editors {
 			}
 
 			public static void CopyAsElement(object value, Type type) {
+				if(value is AttributeData attribute) {
+					GraphEditorUtility.CopyPaste.CopyAttribute(attribute);
+					element_Map.Remove(type);
+					return;
+				}
+				if(value is string name) {
+					GraphEditorUtility.CopyPaste.CopyNamespace(name);
+					element_Map.Remove(type);
+					return;
+				}
 				element_Map[type] = new List<OdinSerializedData>() { SerializerUtility.SerializeValue(value) };
 			}
 
@@ -51,6 +61,18 @@ namespace MaxyGames.UNode.Editors {
 					}
 					return objects;
 				}
+				if(elementType == typeof(AttributeData)) {
+					var attribute = GraphEditorUtility.CopyPaste.GetCopiedAttribute();
+					if(attribute != null) {
+						return new object[] { attribute };
+					}
+				}
+				else if(elementType == typeof(string)) {
+					var name = GraphEditorUtility.CopyPaste.GetCopiedNamespace();
+					if(name != null) {
+						return new object[] { name };
+					}
+				}
 				return null;
 			}
 
@@ -65,6 +87,16 @@ namespace MaxyGames.UNode.Editors {
 					}
 					return objects;
 				}
+				var values = GetElementValue(typeof(T));
+				if(values != null) {
+					var list = new List<T>();
+					foreach(var val in values) {
+						if(val is T t) {
+							list.Add(t);
+						}
+					}
+					return list.ToArray();
+				}
 				return null;
 			}
 
@@ -73,7 +105,13 @@ namespace MaxyGames.UNode.Editors {
 			}
 
 			public static bool HasElementValue(Type elementType) {
-				return element_Map.ContainsKey(elementType);
+				if(element_Map.ContainsKey(elementType))
+					return true;
+				if(elementType == typeof(AttributeData) && GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.Attribute)
+					return true;
+				if(elementType == typeof(string) && GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.Namespace)
+					return true;
+				return false;
 			}
 		}
 
@@ -84,7 +122,9 @@ namespace MaxyGames.UNode.Editors {
 			Action<Rect> add,
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
-			ReorderableList.ElementHeightCallbackDelegate elementHeight = null) {
+			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
+			UnityEngine.Object undoObject = null,
+			Action onChanged = null) {
 			if(values == null) {
 				throw new ArgumentNullException(nameof(values));
 			}
@@ -100,23 +140,34 @@ namespace MaxyGames.UNode.Editors {
 						});
 						if(CopyPasteValue.HasElementValue(typeof(T))) {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
 								var pasteValues = CopyPasteValue.GetElementValue<T>();
+								if(pasteValues == null)
+									return;
+								foreach(var v in pasteValues) {
+									if(typeof(T) == typeof(string) && values.Contains(v)) {
+										continue;
+									}
+									values.Add(v);
+									if(v is IValueWithUID vUID) {
+										vUID.GenerateID();
+									}
+								}
+								onChanged?.Invoke();
+							});
+							menu.AddItem(new GUIContent("Paste as overwrite"), false, () => {
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
+								var pasteValues = CopyPasteValue.GetElementValue<T>();
+								if(pasteValues == null)
+									return;
+								values.Clear();
 								values.AddRange(pasteValues);
-
 								foreach(var v in pasteValues) {
 									if(v is IValueWithUID vUID) {
 										vUID.GenerateID();
 									}
 								}
-							});
-							menu.AddItem(new GUIContent("Paste as overwrite"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
-								var pasteValues = CopyPasteValue.GetElementValue<T>();
-								values.Clear();
-								values.AddRange(pasteValues);
+								onChanged?.Invoke();
 							});
 						}
 						menu.ShowAsContext();
@@ -132,17 +183,21 @@ namespace MaxyGames.UNode.Editors {
 					if(Event.current.type == EventType.Repaint) {
 						ReorderableList.defaultBehaviours.elementBackground.Draw(pos, false, isActive, isActive, isFocused);
 					}
-					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1 && Event.current.mousePosition.x > 20 && Event.current.mousePosition.x < 38) {
+					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1) {
 						GenericMenu menu = new GenericMenu();
 						menu.AddItem(new GUIContent("Copy"), false, () => {
 							CopyPasteValue.CopyAsElement(values[index], typeof(T));
 						});
 						if(CopyPasteValue.HasElementValue(typeof(T))) {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
 								var pasteValues = CopyPasteValue.GetElementValue<T>();
+								if(pasteValues == null)
+									return;
 								for(int i = pasteValues.Length - 1; i >= 0; i--) {
+									if(typeof(T) == typeof(string) && index >= 0 && values.Contains(pasteValues[i])) {
+										continue;
+									}
 									if(index >= 0) {
 										values.Insert(index, pasteValues[i]);
 									}
@@ -153,6 +208,7 @@ namespace MaxyGames.UNode.Editors {
 										vUID.GenerateID();
 									}
 								}
+								onChanged?.Invoke();
 							});
 						}
 						menu.ShowAsContext();
@@ -188,13 +244,15 @@ namespace MaxyGames.UNode.Editors {
 			Action<Rect> add,
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
-			ReorderableList.ElementHeightCallbackDelegate elementHeight = null) {
+			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
+			UnityEngine.Object undoObject = null,
+			Action onChanged = null) {
 			if(values == null) {
 				throw new ArgumentNullException(nameof(values));
 			}
 			ReorderableList reorderable;
 			if(!_reorderabeMap.TryGetValue(values, out reorderable)) {
-				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight);
+				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight, undoObject, onChanged);
 			}
 			reorderable.DoLayoutList();
 		}
@@ -206,13 +264,15 @@ namespace MaxyGames.UNode.Editors {
 			Action<Rect> add,
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
-			ReorderableList.ElementHeightCallbackDelegate elementHeight = null) {
+			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
+			UnityEngine.Object undoObject = null,
+			Action onChanged = null) {
 			if(values == null) {
 				throw new ArgumentNullException(nameof(values));
 			}
 			ReorderableList reorderable;
 			if(!_reorderabeMap.TryGetValue(values, out reorderable)) {
-				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight);
+				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight, undoObject, onChanged);
 			}
 			reorderable.DoList(rect);
 		}
@@ -225,7 +285,9 @@ namespace MaxyGames.UNode.Editors {
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
 			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
-			float? headerHeight = null) {
+			float? headerHeight = null,
+			UnityEngine.Object undoObject = null,
+			Action onChanged = null) {
 			ReorderableList reorderable;
 			if(!_reorderabeMap2.TryGetValue(values, out reorderable)) {
 				reorderable = new ReorderableList(values, values.GetType().ElementType());
@@ -239,21 +301,28 @@ namespace MaxyGames.UNode.Editors {
 						});
 						if(CopyPasteValue.HasElementValue(elementType)) {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								foreach(var v in pasteValues) {
+									if(elementType == typeof(string) && values.Contains(v)) {
+										continue;
+									}
 									values.Add(v);
 								}
+								onChanged?.Invoke();
 							});
 							menu.AddItem(new GUIContent("Paste as overwrite"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								values.Clear();
 								foreach(var v in pasteValues) {
 									values.Add(v);
 								}
+								onChanged?.Invoke();
 							});
 						}
 						menu.ShowAsContext();
@@ -269,7 +338,7 @@ namespace MaxyGames.UNode.Editors {
 					if(Event.current.type == EventType.Repaint) {
 						ReorderableList.defaultBehaviours.elementBackground.Draw(pos, false, isActive, isActive, isFocused);
 					}
-					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1 && Event.current.mousePosition.x > 20 && Event.current.mousePosition.x < 38) {
+					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1) {
 						var elementType = values.GetType().ElementType();
 						GenericMenu menu = new GenericMenu();
 						menu.AddItem(new GUIContent("Copy"), false, () => {
@@ -277,12 +346,17 @@ namespace MaxyGames.UNode.Editors {
 						});
 						if(CopyPasteValue.HasElementValue(elementType)) {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
-								//if(unityObject != null)
-								//	uNodeEditorUtility.RegisterUndo(unityObject, "Paste");
+								uNodeEditorUtility.RegisterUndo(undoObject, "Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								for(int i = pasteValues.Length - 1; i >= 0; i--) {
+									if(elementType == typeof(string) && values.Contains(pasteValues[i])) {
+										continue;
+									}
 									values.Insert(index, pasteValues[i]);
 								}
+								onChanged?.Invoke();
 							});
 						}
 						menu.ShowAsContext();
@@ -322,13 +396,15 @@ namespace MaxyGames.UNode.Editors {
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
 			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
-			float? headerHeight = null) {
+			float? headerHeight = null,
+			UnityEngine.Object undoObject = null,
+			Action onChanged = null) {
 			if(values == null) {
 				throw new ArgumentNullException(nameof(values));
 			}
 			ReorderableList reorderable;
 			if(!_reorderabeMap2.TryGetValue(values, out reorderable)) {
-				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight, headerHeight);
+				reorderable = GetReorderableList(values, headerLabel, drawElement, add, remove, reorder, elementHeight, headerHeight, undoObject, onChanged);
 			}
 			reorderable.DoLayoutList();
 		}
@@ -340,7 +416,8 @@ namespace MaxyGames.UNode.Editors {
 			Action<Rect> add,
 			Action<int> remove,
 			ReorderableList.ReorderCallbackDelegateWithDetails reorder = null,
-			ReorderableList.ElementHeightCallbackDelegate elementHeight = null) {
+			ReorderableList.ElementHeightCallbackDelegate elementHeight = null,
+			Action onChanged = null) {
 			if(property == null) {
 				throw new ArgumentNullException(nameof(property));
 			}
@@ -360,13 +437,20 @@ namespace MaxyGames.UNode.Editors {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
 								property.RegisterUndo("Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								foreach(var v in pasteValues) {
+									if(elementType == typeof(string) && values.Contains(v)) {
+										continue;
+									}
 									values.Add(v);
 								}
 							});
 							menu.AddItem(new GUIContent("Paste as overwrite"), false, () => {
 								property.RegisterUndo("Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								values.Clear();
 								foreach(var v in pasteValues) {
 									values.Add(v);
@@ -386,7 +470,7 @@ namespace MaxyGames.UNode.Editors {
 					if(Event.current.type == EventType.Repaint) {
 						ReorderableList.defaultBehaviours.elementBackground.Draw(pos, false, isActive, isActive, isFocused);
 					}
-					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1 && Event.current.mousePosition.x > 20 && Event.current.mousePosition.x < 38) {
+					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 1 && Event.current.clickCount == 1) {
 						var values = property.value as IList;
 						var elementType = values.GetType().ElementType();
 						GenericMenu menu = new GenericMenu();
@@ -397,9 +481,15 @@ namespace MaxyGames.UNode.Editors {
 							menu.AddItem(new GUIContent("Paste as new"), false, () => {
 								property.RegisterUndo("Paste");
 								var pasteValues = CopyPasteValue.GetElementValue(elementType);
+								if(pasteValues == null)
+									return;
 								for(int i = pasteValues.Length - 1; i >= 0; i--) {
+									if(elementType == typeof(string) && values.Contains(pasteValues[i])) {
+										continue;
+									}
 									values.Insert(index, pasteValues[i]);
 								}
+								onChanged?.Invoke();
 							});
 						}
 						menu.ShowAsContext();
@@ -431,7 +521,7 @@ namespace MaxyGames.UNode.Editors {
 		public static void DrawTypeList(string header, List<SerializedType> types, FilterAttribute typeFilter = null, UnityEngine.Object unityObject = null) {
 			if(typeFilter == null)
 				typeFilter = FilterAttribute.DefaultTypeFilter;
-			DrawCustomList(types, header,
+			DrawCustomList(types, header, undoObject: unityObject, onChanged: null,
 				drawElement: (position, index, value) => {
 					uNodeGUIUtility.EditType(
 						position,
@@ -474,7 +564,7 @@ namespace MaxyGames.UNode.Editors {
 					action(values);
 				}
 			}
-			DrawCustomList(rect, values, header,
+			DrawCustomList(rect, values, header, undoObject: unityObject, onChanged: () => action?.Invoke(values),
 				drawElement: (pos, index, value) => {
 					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 0 && Event.current.clickCount == 2) {
 						FieldsEditorWindow.ShowWindow(values[index], unityObject, delegate (object obj) {
@@ -579,7 +669,7 @@ namespace MaxyGames.UNode.Editors {
 					action(values);
 				}
 			}
-			DrawCustomList(values, header,
+			DrawCustomList(values, header, undoObject: unityObject, onChanged: () => action?.Invoke(values),
 				drawElement: (pos, index, value) => {
 					if(pos.Contains(Event.current.mousePosition) && Event.current.button == 0 && Event.current.clickCount == 2) {
 						FieldsEditorWindow.ShowWindow(values[index], unityObject, delegate (object obj) {
@@ -679,7 +769,7 @@ namespace MaxyGames.UNode.Editors {
 					action(namespaces);
 				}
 			}
-			DrawCustomList(namespaces as IList, header,
+			DrawCustomList(namespaces as IList, header, undoObject: unityObject, onChanged: () => action?.Invoke(namespaces),
 				drawElement: (pos, index, value) => {
 					namespaces[index] = EditorGUI.TextField(pos, namespaces[index]);
 					if(GUI.changed) {

@@ -57,6 +57,17 @@ namespace MaxyGames.UNode.Editors {
 				Add(scroll);
 				InitializeView();
 				this.AddManipulator(new ContextualMenuManipulator(evt => {
+					if(tabData.owner is IScriptGraph scriptGraph && ScriptTypeClipboardUtility.CanPaste(scriptGraph)) {
+						evt.menu.AppendAction("Paste Script Type", act => {
+							uNodeEditorUtility.RegisterUndo(scriptGraph as UnityEngine.Object, "Paste Script Type");
+							var pasted = ScriptTypeClipboardUtility.Paste(scriptGraph);
+							if(pasted != null) {
+								graphEditor.Refresh();
+								ReloadView();
+							}
+						});
+						evt.menu.AppendSeparator("");
+					}
 					evt.menu.AppendSeparator("");
 					if(uNodeEditor.SavedData.graphPanelPosition == PanelPosition.Left) {
 						evt.menu.AppendAction("Move Panel to Right", act => {
@@ -256,9 +267,17 @@ namespace MaxyGames.UNode.Editors {
 				var plusElement = new ClickableElement("+") {
 					name = "title-button-add",
 				};
-				plusElement.onClick = (_) => {
-					if(graphData.graph != null)
-						CreateNewConstructor(graphData.graph.GraphData.constructorContainer);
+				plusElement.onClick = (evt) => {
+					if(graphData.graph != null) {
+						var mPos = (evt.currentTarget as VisualElement).GetScreenMousePosition(evt.GetLocalMousePosition(), graphEditor.window);
+						var manipulators = NodeEditorUtility.FindGraphManipulators();
+						foreach(var manipulator in manipulators) {
+							manipulator.graphEditor = graphEditor;
+							if(manipulator.IsValid(nameof(manipulator.CreateNewConstructor)) && manipulator.CreateNewConstructor(mPos, ReloadView)) {
+								break;
+							}
+						}
+					}
 				};
 				icon.parent.Add(plusElement);
 				var toggle = header.Q("expanded") as Foldout;
@@ -447,6 +466,16 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Find All References", act => {
 						GraphEditorUtility.ShowVariableUsages(current);
 					});
+					if(VariableRefactorUtility.IsLocalVariable(current) &&
+						graphData.graphData != null &&
+						graphData.graphData.CanAddVariable()) {
+						evt.menu.AppendAction("Move To Class Variable", act => {
+							if(VariableRefactorUtility.MoveLocalVariableToClassVariable(current)) {
+								uNodeGUIUtility.GUIChanged(graphData.owner, UIChangeType.Important);
+								graphEditor.Refresh();
+							}
+						});
+					}
 					//TODO: move to local variable
 					//evt.menu.AppendAction("Move To Local Variable", act => {
 					//RefactorUtility.MoveVariableToLocalVariable(current.Name, editorData.graph);
@@ -476,6 +505,9 @@ namespace MaxyGames.UNode.Editors {
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Variable: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
 						graphEditor.Refresh();
+					});
+					evt.menu.AppendAction("Copy", act => {
+						GraphEditorUtility.CopyPaste.CopyVariable(current);
 					});
 					evt.menu.AppendAction("Remove", act => {
 						if(graphData.owner)
@@ -634,6 +666,9 @@ namespace MaxyGames.UNode.Editors {
 						GraphEditorUtility.CopyPaste.Duplicate(current);
 						graphEditor.Refresh();
 					});
+					evt.menu.AppendAction("Copy", act => {
+						GraphEditorUtility.CopyPaste.CopyProperty(current);
+					});
 					evt.menu.AppendAction("Remove", act => {
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Property: " + current.name);
 						current.Destroy();
@@ -727,6 +762,9 @@ namespace MaxyGames.UNode.Editors {
 						GraphEditorUtility.CopyPaste.Duplicate(current);
 						graphEditor.Refresh();
 					});
+					evt.menu.AppendAction("Copy", act => {
+						GraphEditorUtility.CopyPaste.CopyFunction(current);
+					});
 					evt.menu.AppendAction("Remove", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Function: " + current.name);
@@ -801,6 +839,9 @@ namespace MaxyGames.UNode.Editors {
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Constructor: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
 						graphEditor.Refresh();
+					});
+					evt.menu.AppendAction("Copy", act => {
+						GraphEditorUtility.CopyPaste.CopyConstructor(current);
 					});
 					evt.menu.AppendAction("Remove", (act) => {
 						if(graphData.owner)
@@ -942,6 +983,9 @@ namespace MaxyGames.UNode.Editors {
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
 						graphEditor.Refresh();
+					});
+					evt.menu.AppendAction("Copy", act => {
+						GraphEditorUtility.CopyPaste.CopyNodeContainer(current);
 					});
 					evt.menu.AppendAction("Remove", (act) => {
 						if(graphData.owner)
@@ -1216,6 +1260,9 @@ namespace MaxyGames.UNode.Editors {
 												AssetDatabase.AddObjectToAsset(clone, scriptGraph as UnityEngine.Object);
 												AssetDatabase.SaveAssetIfDirty(scriptGraph as UnityEngine.Object);
 												graphEditor.Refresh();
+											});
+											evt.menu.AppendAction("Copy", act => {
+												ScriptTypeClipboardUtility.Copy(unityObject as IScriptGraphType);
 											});
 											evt.menu.AppendAction("Remove", act => {
 												Undo.SetCurrentGroupName("Remove classes: " + unityObject);

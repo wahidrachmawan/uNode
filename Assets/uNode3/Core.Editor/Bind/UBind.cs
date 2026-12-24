@@ -51,7 +51,7 @@ namespace MaxyGames.UNode.Editors {
 		public void RegisterUndo(string name = "") {
 			var unityObject = root.value as UnityEngine.Object;
 			if(unityObject != null) {
-				uNodeEditorUtility.RegisterUndo(unityObject);
+				uNodeEditorUtility.RegisterUndo(unityObject, name);
 			}
 		}
 

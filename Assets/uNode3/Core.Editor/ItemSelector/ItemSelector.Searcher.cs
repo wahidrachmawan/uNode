@@ -43,6 +43,7 @@ namespace MaxyGames.UNode.Editors {
 		public static System.Collections.Generic.List<(int start, int end)> GetSearchHighlight(string haystack, string query) {
 			return TreeSearcher.HighlightQueryPositions(haystack, query);
 		}
+
 		#region Search
 		abstract class TreeSearcher {
 			public virtual float IsMatchSearch(TViewItem tree, string[] splittedStrings, SearchKind searchKind, SearchFilter searchFilter) {
@@ -612,6 +613,13 @@ namespace MaxyGames.UNode.Editors {
 			}
 
 			public override float IsMatchSearch(MemberInfo member, string typeName, string[] splittedStrings, SearchKind searchKind, SearchFilter searchFilter) {
+				//Patched: normal search first; camel-hump matching ("GO" -> GameObject) is only a Contains-mode fallback.
+				{
+					var baseScore = base.IsMatchSearch(member, typeName, splittedStrings, searchKind, searchFilter);
+					if(baseScore >= 0 || searchKind != SearchKind.Contains) {
+						return baseScore;
+					}
+				}
 				bool flag = true;
 				switch(searchFilter) {
 					case SearchFilter.Function:
@@ -654,20 +662,25 @@ namespace MaxyGames.UNode.Editors {
 									return -1;
 								}
 							}
-							return 1;
+							return 0.3f;
 						}
 						for(int i = 1; i < splittedCapital.Length; i++) {
 							if(!IsMatchSearchCapital(split, splittedCapital[i])) {
 								return -1;
 							}
 						}
-						return 1;
+						return 0.3f;
 					}
 				}
-				return IsMatchSearchCapital(str) ? 1 : 0;
+				//Patched: was `? 1 : 0`, and 0 counts as a match, so every member matched any capitalised query.
+				return IsMatchSearchCapital(str) ? 0.3f : -1;
 			}
 
 			protected override bool Hightlight(TViewItem tree, SearchParam searchParam, ref TreeHightlight hightlight) {
+				//Patched: matches now come from the normal search first, so highlight those the normal way.
+				if(base.Hightlight(tree, searchParam, ref hightlight)) {
+					return true;
+				}
 				var str = tree.displayName;
 				HightlightCapital(str, ref hightlight);
 				return hightlight.hightlight.Count > 0;
@@ -717,7 +730,7 @@ namespace MaxyGames.UNode.Editors {
 					return false;
 				}
 				for(int x = 0; x < split2.Count; x++) {
-					if(IsMatch(split[x], split2[x], SearchKind.Startwith)) {
+					if(!IsMatch(split[x], split2[x], SearchKind.Startwith)) {
 						return false;
 					}
 				}
@@ -764,6 +777,12 @@ namespace MaxyGames.UNode.Editors {
 				}
 				var str = tree.displayName;
 				{
+					var baseScore = base.IsMatchSearch(tree, splittedStrings, searchKind, searchFilter);
+					if(baseScore >= 0 || searchKind != SearchKind.Contains) {
+						return baseScore;
+					}
+				}
+				{
 					var split = GetSplittedUpperCase(str);
 					for(int i = 0; i < splittedCapital.Length; i++) {
 						if(split.Count < splittedCapital[i].Count) {
@@ -776,17 +795,23 @@ namespace MaxyGames.UNode.Editors {
 						}
 					}
 				}
-				return 1;
+				return 0.3f;
 			}
 
 			public override float ScoreSearch(string str, string searchString, SearchKind searchKind) {
-				if(string.IsNullOrEmpty(searchString))
-					return 0;
-				if(str.StartsWith(searchString, StringComparison.OrdinalIgnoreCase)) {
-					return (float)searchString.Length / str.Length;
-				}
-				return -1;
+				return base.ScoreSearch(str, searchString, searchKind);
 			}
+		}
+
+		static readonly System.Text.RegularExpressions.Regex callParenRegex = new System.Text.RegularExpressions.Regex(@"\([^)]*\)?|\)", System.Text.RegularExpressions.RegexOptions.Compiled);
+		/// <summary>
+		/// Patched: members are matched by name ("Show") while graph items match their display name
+		/// ("Show(string element_name)"), so a typed "(" only ever hit graph items. Drop call parentheses.
+		/// </summary>
+		static string NormalizeSearchString(string searchString) {
+			if(string.IsNullOrEmpty(searchString) || searchString.IndexOfAny(new[] { '(', ')' }) < 0)
+				return searchString;
+			return callParenRegex.Replace(searchString, "").Trim();
 		}
 
 		readonly struct SearchParam {
@@ -899,6 +924,7 @@ namespace MaxyGames.UNode.Editors {
 			public Manager manager;
 
 			public bool Hightlight(TViewItem tree, string searchString, SearchKind searchKind, SearchFilter searchFilter, ref TreeHightlight hightlight) {
+				searchString = NormalizeSearchString(searchString);
 				return GetSearcher(searchString, searchKind, searchFilter).Hightlight(tree, searchString, searchKind, ref hightlight);
 			}
 
@@ -915,6 +941,7 @@ namespace MaxyGames.UNode.Editors {
 
 			public List<TViewItem> Search(List<TViewItem> treeViews, string searchString, SearchKind searchKind, SearchFilter searchFilter) {
 				var result = new List<TViewItem>();
+				searchString = NormalizeSearchString(searchString);
 				try {
 					GetTreeFilter(ref searchString).DoFilter(treeViews);
 					var searcher = GetSearcher(searchString, searchKind, searchFilter);
@@ -935,12 +962,12 @@ namespace MaxyGames.UNode.Editors {
 
 			TreeSearcher GetSearcher(string searchString, SearchKind searchKind, SearchFilter searchFilter) {
 				TreeSearcher searcher = null;
-				//for(int i = 0; i < searchString.Length; i++) {
-				//	if(char.IsUpper(searchString[i])) {
-				//		searcher = new CapitalTreeSearcher(searchString);
-				//		break;
-				//	}
-				//}
+				for(int i = 0; i < searchString.Length; i++) {
+					if(char.IsUpper(searchString[i])) {
+						searcher = new CapitalTreeSearcher(searchString);
+						break;
+					}
+				}
 				return searcher ?? new DefaultTreeSearcher();
 			}
 
@@ -961,7 +988,7 @@ namespace MaxyGames.UNode.Editors {
 					}
 					var objs = obj as object[];
 					var treeViews = objs[0] as List<TViewItem>;
-					var searchString = objs[1] as string;
+					var searchString = NormalizeSearchString(objs[1] as string);
 					var searchKind = (SearchKind)objs[2];
 					var searchFilter = (SearchFilter)objs[3];
 					var onFinished = objs[4] as Action<List<TViewItem>>;

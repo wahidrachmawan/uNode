@@ -44,6 +44,10 @@ namespace MaxyGames {
 		/// When true, the Generated Data should contain graph informations.
 		/// </summary>
 		public static bool includeGraphInformation => setting.includeGraphInformation;
+		/// <summary>
+		/// When true, summary comments are not included in the generated script.
+		/// </summary>
+		public static bool dontIncludeSummary => generatorData != null && generatorData.setting != null && generatorData.setting.dontIncludeSummary;
 
 		/// <summary>
 		/// True if currently is generating script.

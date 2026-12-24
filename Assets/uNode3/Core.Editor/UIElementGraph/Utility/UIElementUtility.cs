@@ -92,6 +92,20 @@ namespace MaxyGames.UNode.Editors {
 			return edgeView;
 		}
 
+		private static void AddMoveLocalVariableToClassMenu(ContextualMenuPopulateEvent evt, MemberData memberData) {
+			var variable = memberData.startItem.GetReferenceValue() as Variable;
+			if(variable == null ||
+				!VariableRefactorUtility.IsLocalVariable(variable) ||
+				variable.graph == null ||
+				!variable.graph.CanAddVariable())
+				return;
+			evt.menu.AppendAction($"Move Local Variable To Class Variable: {variable.name}", (e) => {
+				if(VariableRefactorUtility.MoveLocalVariableToClassVariable(variable)) {
+					uNodeGUIUtility.GUIChangedMajor(variable);
+				}
+			}, DropdownMenuAction.AlwaysEnabled);
+		}
+
 		public static void ShowReferenceMenu(ContextualMenuPopulateEvent evt, MemberData memberData, string startMenuName = "References/") {
 			switch(memberData.targetType) {
 				case MemberData.TargetType.Type:
@@ -104,6 +118,7 @@ namespace MaxyGames.UNode.Editors {
 					ShowReferenceMenu(evt, memberData.startType);
 					break;
 				case MemberData.TargetType.uNodeVariable:
+					AddMoveLocalVariableToClassMenu(evt, memberData);
 					evt.menu.AppendAction($"{startMenuName}Find All References: {memberData.startName} (Variable)", (e) => {
 						GraphEditorUtility.ShowVariableUsages(memberData.startItem.reference.ReferenceValue as Variable);
 					}, DropdownMenuAction.AlwaysEnabled);
@@ -119,6 +134,7 @@ namespace MaxyGames.UNode.Editors {
 					}, DropdownMenuAction.AlwaysEnabled);
 					break;
 				case MemberData.TargetType.uNodeLocalVariable:
+					AddMoveLocalVariableToClassMenu(evt, memberData);
 					evt.menu.AppendAction($"{startMenuName}Find All References: {memberData.startName} (Local Variable)", (e) => {
 						GraphEditorUtility.ShowLocalVariableUsages(memberData.startItem.reference.ReferenceValue as Variable);
 					}, DropdownMenuAction.AlwaysEnabled);

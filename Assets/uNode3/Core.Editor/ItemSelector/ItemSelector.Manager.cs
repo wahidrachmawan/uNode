@@ -1256,6 +1256,9 @@ namespace MaxyGames.UNode.Editors {
 							});
 							trees = relevanceTrees;
 						}
+						else {
+							RankSearchResults(trees, searchString);
+						}
 
 						uNodeThreadUtility.Queue(() => {
 							isReloading = false;
@@ -1339,6 +1342,71 @@ namespace MaxyGames.UNode.Editors {
 						}
 						state.scrollPos = lastNestedData.scrollPos;
 					}
+				}
+			}
+
+			/// <summary>
+			/// Patched: non-Relevant search kept the fixed tree order (namespace groups and types alphabetical),
+			/// so a best match like UniArx.Runtime.API.Player sat under every earlier namespace. Below the root,
+			/// sibling namespace groups, types and members are now stable-sorted by their best match score, with
+			/// exact and prefix name matches first. Root items and boosted categories (Graph Self / Inherit / Local
+			/// Variable...) keep their place, so the familiar layout does not jump around.
+			/// </summary>
+			static void RankSearchResults(List<TViewItem> roots, string searchString) {
+				var tokens = NormalizeSearchString(searchString).Split(new[] { '.', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+				if(tokens.Length == 0) return;
+				var best = new Dictionary<TViewItem, float>();
+
+				float NameBonus(TViewItem tree) {
+					string name = tree is MemberTreeView mt && mt.member != null ? mt.member.Name : tree.displayName;
+					if(string.IsNullOrEmpty(name)) return 0;
+					int paren = name.IndexOf('(');
+					if(paren > 0) name = name.Substring(0, paren);
+					float bonus = 0;
+					foreach(var token in tokens) {
+						if(string.Equals(name, token, StringComparison.OrdinalIgnoreCase)) bonus = MathF.Max(bonus, 1f);
+						else if(name.StartsWith(token, StringComparison.OrdinalIgnoreCase)) bonus = MathF.Max(bonus, 0.5f);
+					}
+					return bonus;
+				}
+				float Best(TViewItem tree) {
+					if(best.TryGetValue(tree, out var cached)) return cached;
+					float score = -1;
+					if(tree is IRelevanceItem relevance && relevance.Score >= 0 && tree is not SelectorCategoryTreeView) {
+						score = relevance.Score + NameBonus(tree);
+					}
+					if(tree.hasChildren && tree.children != null) {
+						foreach(var child in tree.children) {
+							score = MathF.Max(score, Best(child));
+						}
+					}
+					best[tree] = score;
+					return score;
+				}
+				bool Sortable(TViewItem tree) {
+					if(tree is SelectorCategoryTreeView categ) return categ.bonusScore <= 0;
+					return tree is MemberTreeView || tree is SelectorCustomTreeView;
+				}
+				void SortChildren(TViewItem tree) {
+					if(!tree.hasChildren || tree.children == null) return;
+					var children = tree.children;
+					var slots = new List<int>();
+					var items = new List<TViewItem>();
+					for(int i = 0; i < children.Count; i++) {
+						if(Sortable(children[i])) {
+							slots.Add(i);
+							items.Add(children[i]);
+						}
+					}
+					if(items.Count > 1) {
+						//Stable: OrderByDescending keeps the original (alphabetical) order on ties.
+						var sorted = items.OrderByDescending(Best).ToList();
+						for(int i = 0; i < slots.Count; i++) children[slots[i]] = sorted[i];
+					}
+					foreach(var child in children) SortChildren(child);
+				}
+				foreach(var root in roots) {
+					SortChildren(root);
 				}
 			}
 

@@ -1,6 +1,9 @@
 {
     "name": "uNode3.Core",
-    "references": [],
+    "rootNamespace": "",
+    "references": [
+        "GUID:8ebc590760b80fe076dfb7074859462a"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

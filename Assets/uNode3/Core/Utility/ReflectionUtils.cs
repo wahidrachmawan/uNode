@@ -76,7 +76,12 @@ namespace MaxyGames.UNode {
 		/// <returns></returns>
 		public static IEnumerable<Assembly> GetAssemblies() {
 			if(loadedAssemblies == null) {
-				List<Assembly> ass = AppDomain.CurrentDomain.GetAssemblies().ToList();
+				List<Assembly> ass;
+#if UNITY_6000_7_OR_NEWER
+				ass = UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies().ToList();
+#else
+				ass = AppDomain.CurrentDomain.GetAssemblies().ToList();
+#endif
 				for(int i = 0; i < ass.Count; i++) {
 					try {
 						if(loadedRuntimeAssemblies.Contains(ass[i])) {

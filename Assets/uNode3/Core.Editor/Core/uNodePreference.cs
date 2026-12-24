@@ -156,6 +156,8 @@ namespace MaxyGames.UNode.Editors {
 				public bool fullTypeName = false;
 				[Tooltip("If true will include comment for each event, node, action, and validation.")]
 				public bool fullComment = false;
+				[Tooltip("If true, will not include summary comments in generated C# code.")]
+				public bool dontIncludeSummary = false;
 				[Tooltip("If true, will convert line ending this should fix line ending warning.")]
 				public bool convertLineEnding = true;
 				[Tooltip("(Required Pro version)\nIf true, will optimize code for get / set variables and properties for Runtime Graph.")]

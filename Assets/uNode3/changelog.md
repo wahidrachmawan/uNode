@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.2.12
+- Added ability to drag & drop delegate variable to existing c# event node
+- Added ability to copy and paste function between graphs
+- Added ability to move local variable to class variable
+- Improved and fix copy and paste graph element and script types
+- Improved Editor
+- Fixed bugs that appear in newer Unity 6.7+ version
+- Fixed some reported bugs
+
 ## v3.2.11
 - Added ability to dim unused nodes
 - Added partial support for c# graphs

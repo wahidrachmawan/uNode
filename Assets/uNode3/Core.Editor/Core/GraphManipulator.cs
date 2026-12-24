@@ -77,6 +77,7 @@ namespace MaxyGames.UNode.Editors {
 		public static class Feature {
 			public const string SurroundWith = nameof(SurroundWith);
 			public const string Macro = nameof(Macro);
+			public const string Function = nameof(Function);
 			public const string PlaceFit = nameof(PlaceFit);
 			public const string ShowAddNodeContextMenu = nameof(ShowAddNodeContextMenu);
 			public const string CarryNodes = nameof(CarryNodes);
@@ -177,6 +178,13 @@ namespace MaxyGames.UNode.Editors {
 		/// <param name="postAction"></param>
 		/// <returns></returns>
 		public virtual bool CreateNewGraph(Vector2 mousePosition, Action postAction) => false;
+		/// <summary>
+		/// Callback for create new constructor
+		/// </summary>
+		/// <param name="mousePosition"></param>
+		/// <param name="postAction"></param>
+		/// <returns></returns>
+		public virtual bool CreateNewConstructor(Vector2 mousePosition, Action postAction) => false;
 		/// <summary>
 		/// Callback for create new local variable
 		/// </summary>
@@ -535,26 +543,58 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public override bool CreateNewVariable(Vector2 mousePosition, Action postAction) {
-			ShowTypeMenu(mousePosition, type => {
-				uNodeEditorUtility.RegisterUndo(graph);
-				NodeEditorUtility.AddNewVariable(graphData.graphData.variableContainer, "m_" + type.Name.ToCamelCase(), type, variable => {
-					if(graph is IClassModifier classModifier) {
-						if(classModifier.GetModifier().ReadOnly) {
-							variable.modifier.ReadOnly = true;
+			GenericMenu menu = new GenericMenu();
+			menu.AddItem(new GUIContent("Add new"), false, () => {
+				ShowTypeMenu(mousePosition, type => {
+					uNodeEditorUtility.RegisterUndo(graph);
+					NodeEditorUtility.AddNewVariable(graphData.graphData.variableContainer, "m_" + type.Name.ToCamelCase(), type, variable => {
+						if(graph is IClassModifier classModifier) {
+							if(classModifier.GetModifier().ReadOnly) {
+								variable.modifier.ReadOnly = true;
+							}
 						}
-					}
-					postAction?.Invoke();
-					uNodeThreadUtility.Queue(() => {
-						CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, variable), true);
+						postAction?.Invoke();
+						uNodeThreadUtility.Queue(() => {
+							CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, variable), true);
+						});
 					});
 				});
 			});
+			if(GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.Variable && graphData.graphData != null && graphData.graphData.CanAddVariable()) {
+				menu.AddItem(new GUIContent("Paste Variable"), false, () => {
+					uNodeEditorUtility.RegisterUndo(graph);
+					var variable = GraphEditorUtility.CopyPaste.PasteVariable(graphData.graphData.variableContainer, v => {
+						postAction?.Invoke();
+						uNodeThreadUtility.Queue(() => {
+							CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, v), true);
+						});
+					});
+					if(variable != null) {
+						GraphChanged();
+					}
+				});
+			}
+			menu.ShowAsContext();
 			return true;
 		}
 
 		public override bool CreateNewProperty(Vector2 mousePosition, Action postAction) {
 			GenericMenu menu = new GenericMenu();
 			var graph = graphData.graph;
+			if(GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.Property && graphData.graphData != null && graphData.graphData.CanAddProperty()) {
+				menu.AddItem(new GUIContent("Paste Property"), false, () => {
+					uNodeEditorUtility.RegisterUndo(graph);
+					var property = GraphEditorUtility.CopyPaste.PasteProperty(graphData.graphData.propertyContainer, p => {
+						postAction?.Invoke();
+						uNodeThreadUtility.Queue(() => {
+							CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, p), true);
+						});
+					});
+					if(property != null) {
+						GraphChanged();
+					}
+				});
+			}
 			menu.AddItem(new GUIContent("Add new"), false, () => {
 				ShowTypeMenu(mousePosition, type => {
 					uNodeEditorUtility.RegisterUndo(graph);
@@ -712,11 +752,92 @@ namespace MaxyGames.UNode.Editors {
 							});
 						}
 					}
+					if(GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.NodeContainer && graphData.graphData != null) {
+						menu.AddItem(new GUIContent("Paste Event Graph"), false, () => {
+							uNodeEditorUtility.RegisterUndo(graph);
+							var container = GraphEditorUtility.CopyPaste.PasteNodeContainer(graphData.graphData.eventGraphContainer);
+							if(container != null) {
+								postAction?.Invoke();
+								GraphChanged();
+							}
+						});
+					}
 					if(menu.GetItemCount() > 0) {
 						menu.ShowAsContext();
 					}
 				}
 			}
+			return true;
+		}
+
+		public override bool CreateNewConstructor(Vector2 mousePosition, Action postAction) {
+			var graph = graphData.graph;
+			GenericMenu menu = new GenericMenu();
+			menu.AddItem(new GUIContent("Add new"), false, () => {
+				if(graphData.graphData == null)
+					return;
+				var root = graphData.graphData.constructorContainer;
+				string fName = "NewConstructor";
+				if(root.collections != null) {
+					int index = 0;
+					while(true) {
+						index++;
+						bool found = false;
+						foreach(var f in root.collections) {
+							if(f != null && f.name.Equals(fName)) {
+								found = true;
+								break;
+							}
+						}
+						if(found) {
+							fName = "NewConstructor" + index;
+						}
+						else {
+							break;
+						}
+					}
+				}
+				int num = 0;
+				if(root.collections != null) {
+					while(true) {
+						bool same = false;
+						foreach(var f in root.collections) {
+							if(f != null && f.parameters.Count == num) {
+								num++;
+								same = true;
+								break;
+							}
+						}
+						if(!same)
+							break;
+					}
+				}
+				List<ParameterData> parameters = new List<ParameterData>(num);
+				for(int i = 0; i < num; i++) {
+					parameters.Add(new ParameterData("p" + (i + 1), typeof(object)));
+				}
+				uNodeEditorUtility.RegisterUndo(graph);
+				NodeEditorUtility.AddNewConstructor(root, fName, ctor => {
+					ctor.parameters = parameters;
+					postAction?.Invoke();
+					GraphChanged();
+				});
+			});
+			if(GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.Constructor && graphData.graphData != null && graphData.graphData.CanAddConstructor()) {
+				menu.AddItem(new GUIContent("Paste Constructor"), false, () => {
+					uNodeEditorUtility.RegisterUndo(graph);
+					var ctor = GraphEditorUtility.CopyPaste.PasteConstructor(graphData.graphData.constructorContainer, c => {
+						postAction?.Invoke();
+						uNodeThreadUtility.Queue(() => {
+							CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, c), true);
+						});
+					});
+					if(ctor != null) {
+						GraphChanged();
+					}
+				});
+			}
+			menu.ShowAsContext();
 			return true;
 		}
 
@@ -759,6 +880,14 @@ namespace MaxyGames.UNode.Editors {
 				});
 				GraphChanged();
 			});
+			if(GraphEditorUtility.CopyPaste.HasCopiedFunction && graphData.graphData != null && graphData.graphData.CanAddFunction()) {
+				menu.AddItem(new GUIContent("Paste Function"), false, () => {
+					uNodeEditorUtility.RegisterUndo(base.graph);
+					GraphEditorUtility.CopyPaste.PasteFunction(graphData.graphData.functionContainer);
+					GraphChanged();
+					postAction?.Invoke();
+				});
+			}
 			Type inheritType = null;
 			if(graphData.graph is IClassGraph co) {
 				inheritType = co.InheritType;
@@ -2856,6 +2985,7 @@ namespace MaxyGames.UNode.Editors {
 			if(graphData.scopes.Contains(StateGraphContainer.Scope) || graphData.IsValidScope(NodeScope.ECSStateGraph)) {
 				var features = canvasData.features;
 				features.Remove(nameof(Feature.Macro));
+				features.Remove(nameof(Feature.Function));
 				features.Remove(nameof(Feature.PlaceFit));
 				features.Remove(nameof(Feature.CarryNodes));
 				features.Remove(nameof(Feature.SurroundWith));

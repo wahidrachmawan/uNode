@@ -637,6 +637,7 @@ namespace MaxyGames.UNode.Editors {
 			data.Reset();
 
 			data.features.Add(nameof(GraphManipulator.Feature.Macro));
+			data.features.Add(nameof(GraphManipulator.Feature.Function));
 			data.features.Add(nameof(GraphManipulator.Feature.PlaceFit));
 			data.features.Add(nameof(GraphManipulator.Feature.CarryNodes));
 			data.features.Add(nameof(GraphManipulator.Feature.SurroundWith));
