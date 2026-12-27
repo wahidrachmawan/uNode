@@ -1,9 +1,10 @@
-﻿using UnityEditor;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using UnityEditor.Experimental.GraphView;
 using NodeView = UnityEditor.Experimental.GraphView.Node;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace MaxyGames.UNode.Editors {
 	public class MinimapView : GraphElement, IElementResizable {
@@ -219,13 +220,12 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		private Rect CalculateElementRect(UNodeView elem) {
-			Rect result;
-			if(elem.isHidden) {
-				result = new Rect(elem.hidingRect.x, elem.hidingRect.y, elem.hidingRect.width, elem.hidingRect.height);
-			}
-			else {
-				result = elem.ChangeCoordinatesTo(graphView.contentViewContainer, new Rect(0, 0, elem.layout.width, elem.layout.height));
-			}
+			if(elem == null || elem.nodeObject == null)
+				return Rect.zero;
+			return CalculateElementRect(elem.nodeObject.position);
+		}
+
+		private Rect CalculateElementRect(Rect result) {
 			result.x = m_ContentRect.x + (result.x - m_ContentRectLocal.x) * m_ContentRect.width / m_ContentRectLocal.width;
 			result.y = m_ContentRect.y + (result.y - m_ContentRectLocal.y) * m_ContentRect.height / m_ContentRectLocal.height;
 			result.width *= m_ContentRect.width / m_ContentRectLocal.width;
@@ -266,7 +266,7 @@ namespace MaxyGames.UNode.Editors {
 		private struct ViewData {
 			public Color color;
 			public Rect position;
-			public UNodeView view;
+			public bool selected;
 		}
 		private List<ViewData> views = new(256);
 
@@ -287,9 +287,19 @@ namespace MaxyGames.UNode.Editors {
 					var c = elem.elementTypeColor;
 					c.a = editorData.minimapOpacity;
 					views.Add(new ViewData() {
-						view = elem,
+						selected = elem.selected,
 						color = c,
 						position = CalculateElementRect(elem)
+					});
+				}
+				foreach(var node in graphView.DeferredNodeObjects) {
+					if(node == null || !node.IsValid || graphView.nodeViewsPerNode.ContainsKey(node))
+						continue;
+					var c = new Color(0.42f, 0.42f, 0.42f, editorData.minimapOpacity);
+					views.Add(new ViewData() {
+						selected = graphView.graphData.selectedNodes.Contains(node),
+						color = c,
+						position = CalculateElementRect(node.position)
 					});
 				}
 			}
@@ -303,7 +313,7 @@ namespace MaxyGames.UNode.Editors {
 				s_CachedRect[2].Set(rect.xMax, rect.yMax, 0f);
 				s_CachedRect[3].Set(rect.xMin, rect.yMax, 0f);
 				Handles.DrawSolidRectangleWithOutline(s_CachedRect, c, c);
-				if(view.view.selected) {
+				if(view.selected) {
 					DrawRectangleOutline(rect, editorData.minimapSelectedNodeColor);
 				}
 			}
@@ -398,7 +408,18 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 
+			NodeObject closestDeferred = null;
 			if(closestNode == null) {
+				foreach(var node in graphView.DeferredNodeObjects) {
+					if(node == null || !node.IsValid || graphView.nodeViewsPerNode.ContainsKey(node))
+						continue;
+					if(CalculateElementRect(node.position).Contains(mousePosition)) {
+						closestDeferred = node;
+						break;
+					}
+				}
+			}
+			if(closestNode == null && closestDeferred == null) {
 				float closestDistance = int.MaxValue;
 				foreach(var elem in graphView.nodeViews) {
 					if(elem == null || elem.isBlock || elem.IsSelectable() == false)
@@ -409,14 +430,49 @@ namespace MaxyGames.UNode.Editors {
 						closestNode = elem;
 					}
 				}
+				foreach(var node in graphView.DeferredNodeObjects) {
+					if(node == null || !node.IsValid || graphView.nodeViewsPerNode.ContainsKey(node))
+						continue;
+					var distance = GetDistanceToRect(CalculateElementRect(node.position), mousePosition);
+					if(distance < closestDistance) {
+						closestDistance = distance;
+						closestNode = null;
+						closestDeferred = node;
+					}
+				}
 				if(closestDistance > 5) {
 					closestNode = null;
+					closestDeferred = null;
 				}
+			}
+			bool deferredClick = closestNode == null && closestDeferred != null;
+			if(closestNode == null && closestDeferred != null) {
+				closestNode = graphView.EnsureNodeView(closestDeferred);
 			}
 			if(closestNode != null) {
 				gView.ClearSelection();
 				gView.AddToSelection(closestNode);
 				gView.FrameSelection();
+				if(deferredClick && closestNode.nodeObject != null && gView.layout.width > 0 && gView.layout.height > 0) {
+					float zoom = Mathf.Max(gView.scale, 0.01f);
+					var size = gView.layout.size;
+					var center = closestNode.nodeObject.position.center;
+					((UGraphView)gView).UpdatePosition(new Vector3(center.x - size.x / (2f * zoom), center.y - size.y / (2f * zoom), 0f), zoom);
+				}
+				if(deferredClick) {
+					UnityEngine.UIElements.IVisualElementScheduledItem item = null;
+					item = closestNode.schedule.Execute(() => {
+						if(closestNode == null || closestNode.layout.width <= 0 || closestNode.layout.height <= 0)
+							return;
+						if(!closestNode.selected) {
+							item.Pause();
+							return;
+						}
+						gView.FrameSelection();
+						item.Pause();
+					});
+					item.Every(16);
+				}
 				e.StopPropagation();
 			}
 

@@ -236,15 +236,17 @@ namespace MaxyGames.UNode.Editors {
 								if(n.node is Nodes.StateNode state) {
 									foreach(var tr in state.GetTransitions()) {
 										if(tr == null) continue;
-										if(region.owner.nodeViewsPerNode.TryGetValue(n, out var view1)) {
+										if(region.owner.nodeViewsPerNode.TryGetValue(tr, out var view1)) {
 											nodes.Add(view1);
 										}
 									}
 								}
 							}
 							nodes.RemoveAll((n) => {
-								if(n == null || n == region)
-									return false;
+								if(n == null)
+									return true;
+								if(n == region)
+									return true;
 								Rect targetRect = n.GetPosition();
 								var regionRect = region.GetPosition();
 								if(regionRect.Overlaps(targetRect)) {

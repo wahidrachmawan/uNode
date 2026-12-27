@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Linq.Expressions;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
@@ -32,9 +33,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public void UpdatePosition() {
-			//UpdateViewTransform(graphData.position * -graph.zoomScale, new Vector3(graph.zoomScale, graph.zoomScale, 1));
-			UpdateViewTransform(graphData.position * -1, new Vector3(1, 1, 1));
-			SetZoomScale(graphEditor.zoomScale);
+			UpdatePosition(graphData.position, graphEditor.zoomScale);
 		}
 
 		public void UpdatePosition(Vector2 position) {
@@ -169,6 +168,27 @@ namespace MaxyGames.UNode.Editors {
 			return result;
 		}
 
+		private static readonly Dictionary<Type, Func<UNodeView>> nodeViewFactories = new Dictionary<Type, Func<UNodeView>>();
+
+		private static UNodeView CreateNodeViewInstance(Type viewType) {
+			if(!nodeViewFactories.TryGetValue(viewType, out var factory)) {
+				try {
+					var ctor = viewType.GetConstructor(Type.EmptyTypes);
+					if(ctor != null) {
+						factory = Expression.Lambda<Func<UNodeView>>(Expression.Convert(Expression.New(ctor), typeof(UNodeView))).Compile();
+					}
+				}
+				catch {
+					factory = null;
+				}
+				if(factory == null) {
+					factory = () => Activator.CreateInstance(viewType) as UNodeView;
+				}
+				nodeViewFactories[viewType] = factory;
+			}
+			return factory();
+		}
+
 		public UNodeView AddNodeView(NodeObject node, Type defaultView = null) {
 			if(node is null) {
 				throw new ArgumentNullException(nameof(node));
@@ -178,6 +198,10 @@ namespace MaxyGames.UNode.Editors {
 				var v = p.InitializeView(this, node);
 				if(v != null) {
 					AddElement(v);
+					if(node.node is INodeAsEdge) {
+						v.HideElement();
+						v.SetDisplay(false);
+					}
 
 					nodeViews.Add(v);
 					nodeViewsPerNode[node] = v;
@@ -196,9 +220,13 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 
-			var nodeView = Activator.CreateInstance(viewType) as UNodeView;
+			var nodeView = CreateNodeViewInstance(viewType);
 			nodeView.Initialize(this, node);
 			AddElement(nodeView);
+			if(node.node is INodeAsEdge) {
+				nodeView.HideElement();
+				nodeView.SetDisplay(false);
+			}
 
 			nodeViews.Add(nodeView);
 			nodeViewsPerNode[node] = nodeView;
@@ -210,6 +238,9 @@ namespace MaxyGames.UNode.Editors {
 		public UNodeView GetNodeView(NodeObject node) {
 			if(node == null)
 				return null;
+			if(_deferredNodeObjects.Contains(node)) {
+				return EnsureNodeView(node);
+			}
 			UNodeView n;
 			if(nodeViewsPerNode.TryGetValue(node, out n)) {
 				return n;
@@ -295,6 +326,7 @@ namespace MaxyGames.UNode.Editors {
 						edgeViews.Add(e);
 
 						OnPortConnected(inPort, outPort);
+						window?.SyncOtherWindowsShowingSameGraph(false);
 						return;
 					}
 				}
@@ -324,6 +356,7 @@ namespace MaxyGames.UNode.Editors {
 								edgeViews.Add(e);
 
 								OnPortConnected(inPort, outPort);
+								window?.SyncOtherWindowsShowingSameGraph(false);
 								return;
 							}
 						}
@@ -342,14 +375,24 @@ namespace MaxyGames.UNode.Editors {
 				}
 				uNodeGUIUtility.GUIChanged(graphData.owner);
 				//Code below will ensure that the port are up to date
+				var affectedNodes = new HashSet<NodeObject>();
 				if(inputNodeView is UNodeView inputNode) {
 					inputNode.MarkRepaint();
+					if(inputNode.nodeObject != null) affectedNodes.Add(inputNode.nodeObject);
 				}
 				if(outputNodeView is UNodeView outputNode) {
 					outputNode.MarkRepaint();
+					if(outputNode.nodeObject != null) affectedNodes.Add(outputNode.nodeObject);
 				}
 				MarkRepaint(inPort.GetEdgeOwners());
 				MarkRepaint(outPort.GetEdgeOwners());
+				foreach(var owner in inPort.GetEdgeOwners()) {
+					if(owner?.nodeObject != null) affectedNodes.Add(owner.nodeObject);
+				}
+				foreach(var owner in outPort.GetEdgeOwners()) {
+					if(owner?.nodeObject != null) affectedNodes.Add(owner.nodeObject);
+				}
+				SyncNodesToOtherWindows(affectedNodes);
 				//MarkRepaint();
 				OnPortConnected(inPort, outPort);
 			}
@@ -377,6 +420,16 @@ namespace MaxyGames.UNode.Editors {
 				outPort.owner?.OnPortDisconnected(outPort);
 				inPort.owner?.MarkRepaint();
 				outPort.owner?.MarkRepaint();
+				var affectedNodes = new HashSet<NodeObject>();
+				if(inPort.owner?.nodeObject != null) affectedNodes.Add(inPort.owner.nodeObject);
+				if(outPort.owner?.nodeObject != null) affectedNodes.Add(outPort.owner.nodeObject);
+				foreach(var owner in inPort.GetEdgeOwners()) {
+					if(owner?.nodeObject != null) affectedNodes.Add(owner.nodeObject);
+				}
+				foreach(var owner in outPort.GetEdgeOwners()) {
+					if(owner?.nodeObject != null) affectedNodes.Add(owner.nodeObject);
+				}
+				SyncNodesToOtherWindows(affectedNodes);
 			}
 
 			if(e?.input?.node != null) {
@@ -401,13 +454,12 @@ namespace MaxyGames.UNode.Editors {
 		/// Clear the graph cached data so the graph will have fresh datas
 		/// </summary>
 		public static void ClearCache() {
-			if(uNodeEditor.window != null && uNodeEditor.window.graphEditor is UIElementGraph graph) {
-				if(graph != null && graph.graphView != null) {
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w != null && w.graphEditor is UIElementGraph graph && graph.graphView != null) {
 					foreach(var (_, view) in graph.graphView.cachedNodeMap) {
 						view?.Dispose();
 					}
 					graph.graphView.cachedNodeMap.Clear();
-					//uNodeEditor.window?.Refresh(true);
 				}
 			}
 		}
@@ -417,8 +469,8 @@ namespace MaxyGames.UNode.Editors {
 		/// </summary>
 		/// <param name="graphRef"></param>
 		public static void ClearCache(IGraph graphRef) {
-			if(uNodeEditor.window != null && uNodeEditor.window.graphEditor is UIElementGraph graph) {
-				if(graph != null && graph.graphView != null) {
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w != null && w.graphEditor is UIElementGraph graph && graph.graphView != null) {
 					List<NodeObject> keys = new List<NodeObject>();
 					foreach(var pair in graph.graphView.cachedNodeMap) {
 						if(pair.Key.graph != null && pair.Key.graphContainer == graphRef) {
@@ -438,8 +490,8 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public static void ClearCache(NodeObject nodeRef) {
-			if(uNodeEditor.window != null && uNodeEditor.window.graphEditor is UIElementGraph graph) {
-				if(graph != null && graph.graphView != null) {
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w != null && w.graphEditor is UIElementGraph graph && graph.graphView != null) {
 					if(graph.graphView.cachedNodeMap.TryGetValue(nodeRef, out var view)) {
 						view?.Dispose();
 					}
@@ -836,9 +888,29 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 
+			ApplySearchDim(matched, query);
 			HighlightNodes(matched);
 			if(matched.Count > 0) {
 				Frame(matched);
+			}
+		}
+
+		private void ApplySearchDim(List<UNodeView> matched, GraphSearchQuery query) {
+			bool hasQuery = query != null && query.type != GraphSearchQuery.SearchType.None &&
+				query.query != null && query.query.Count > 0;
+			foreach(var view in nodeViews) {
+				if(view == null) continue;
+				view.RemoveFromClassList(UNodeView.ussClassSearchDimmedNode);
+			}
+			if(!hasQuery || matched == null) {
+				return;
+			}
+			var matchedSet = new HashSet<UNodeView>(matched);
+			foreach(var view in nodeViews) {
+				if(view == null) continue;
+				if(!matchedSet.Contains(view)) {
+					view.AddToClassList(UNodeView.ussClassSearchDimmedNode);
+				}
 			}
 		}
 

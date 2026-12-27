@@ -3,6 +3,7 @@ using UnityEditor;
 using System;
 using System.Linq;
 using System.IO;
+using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Editors {
 	public class PreviewSourceWindow : EditorWindow {
@@ -80,9 +81,10 @@ namespace MaxyGames.UNode.Editors {
 		[SerializeField]
 		protected Vector2 scrollPos;
 		protected CompileResult compileResult;
+		private static HashSet<int> errorLines = new HashSet<int>();
 
 		public static PreviewSourceWindow ShowWindow(string highlightedScript, string originalScript) {
-			window = GetWindow(typeof(PreviewSourceWindow), true) as PreviewSourceWindow;
+			window = GetWindow(typeof(PreviewSourceWindow)) as PreviewSourceWindow;
 			window.minSize = new Vector2(500, 400);
 			window.focus = true;
 			{
@@ -92,7 +94,7 @@ namespace MaxyGames.UNode.Editors {
 				window.compileResult = null;
 				window.filePath = null;
 			}
-			window.titleContent = new GUIContent("C# Preview");
+			window.titleContent = new GUIContent("C# Preview (Snapshot)");
 			window.autoRepaintOnSceneChange = true;
 			window.Show();
 			return window;
@@ -214,6 +216,21 @@ namespace MaxyGames.UNode.Editors {
 				if(GUILayout.Button("Copy To Clipboard", EditorStyles.toolbarButton)) {
 					uNodeEditorUtility.CopyToClipboard(script);
 				}
+				GUILayout.Label(new GUIContent(string.IsNullOrEmpty(filePath) ? "(not saved yet)" : filePath, string.IsNullOrEmpty(filePath) ? "Generated script path" : filePath), EditorStyles.miniLabel);
+				using(new EditorGUI.DisabledScope(string.IsNullOrEmpty(filePath) || !File.Exists(filePath))) {
+					if(GUILayout.Button("Reveal", EditorStyles.toolbarButton)) {
+						if(filePath.StartsWith("Assets")) {
+							var asset = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(filePath);
+							if(asset != null) {
+								EditorGUIUtility.PingObject(asset);
+							} else {
+								EditorUtility.RevealInFinder(filePath);
+							}
+						} else {
+							EditorUtility.RevealInFinder(filePath);
+						}
+					}
+				}
 				if(GUILayout.Button("Check Errors", EditorStyles.toolbarButton)) {
 					try {
 						EditorUtility.DisplayProgressBar("Loading", "Compiling Scripts", 1);
@@ -246,6 +263,15 @@ namespace MaxyGames.UNode.Editors {
 					}
 					finally {
 						EditorUtility.ClearProgressBar();
+					}
+					// Track which preview lines hold an error so we can mark them inline.
+					errorLines.Clear();
+					if(compileResult != null && compileResult.errors != null) {
+						foreach(var error in compileResult.errors) {
+							if(error != null && !error.isWarning && error.errorLine > 0) {
+								errorLines.Add(error.errorLine);
+							}
+						}
 					}
 				}
 			}
@@ -297,6 +323,9 @@ namespace MaxyGames.UNode.Editors {
 				rect.x += lineWidth + 6;
 				rect.width -= lineWidth + 6;
 				if(Event.current.type == EventType.Repaint) {
+					if(errorLines.Contains(i + 1)) {
+						EditorGUI.DrawRect(rect, new Color(1f, 0.15f, 0.15f, 0.15f));
+					}
 					string label = lines[i].Replace("\t", "      ");
 					// string label = lines[i];
 					RichLabel.Draw(rect, label, false, false, false, false);

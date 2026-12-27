@@ -66,7 +66,7 @@ namespace MaxyGames.UNode.Editors {
 
 		[Shortcut("uNode/Compile Runtime Graphs in Project")]
 		static void Shortcut_CompileRuntimeGraphs(ShortcutArguments args) {
-			uNodeEditor.AutoSaveCurrentGraph();
+			uNodeEditor.AutoSaveAllOpenGraphs();
 			GenerationUtility.GenerateCSharpScript();
 		}
 
@@ -76,7 +76,7 @@ namespace MaxyGames.UNode.Editors {
 				uNodeEditorUtility.DisplayErrorMessage("Cannot compile all graph on playmode");
 				return;
 			}
-			uNodeEditor.AutoSaveCurrentGraph();
+			uNodeEditor.AutoSaveAllOpenGraphs();
 			GenerationUtility.GenerateNativeGraphsInProject();
 		}
 
@@ -111,6 +111,33 @@ namespace MaxyGames.UNode.Editors {
 			var window = args.context as uNodeEditor;
 			if(window != null) {
 				window.graphEditor.HandleShortcut(GraphShortcutType.AddNode);
+			}
+		}
+
+		[Shortcut("uNode/Toggle Breakpoint on Selected Node", typeof(uNodeEditor), KeyCode.F9, ShortcutModifiers.Action)]
+		static void Shortcut_ToggleBreakpoint(ShortcutArguments args) {
+			var window = args.context as uNodeEditor;
+			if(window == null || window.graphData == null)
+				return;
+			bool changed = false;
+			foreach(var selected in window.graphData.selecteds) {
+				if(selected is NodeObject nodeObject) {
+					var graph = nodeObject.graphContainer;
+					if(graph == null) continue;
+					var graphID = graph.GetGraphID();
+					if(graphID == 0) continue;
+					if(GraphDebug.Breakpoint.HasBreakpoint(graphID, nodeObject.id)) {
+						GraphDebug.Breakpoint.RemoveBreakpoint(graphID, nodeObject.id);
+					}
+					else {
+						GraphDebug.Breakpoint.AddBreakpoint(graphID, nodeObject.id);
+					}
+					uNodeGUIUtility.GUIChanged(nodeObject);
+					changed = true;
+				}
+			}
+			if(changed) {
+				window.Refresh();
 			}
 		}
 

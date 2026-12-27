@@ -309,7 +309,9 @@ namespace MaxyGames.UNode.Editors {
 				}
 				if(saveInTemporaryFolder) {
 					EditorUtility.DisplayProgressBar("Compiling Scripts", "", 1);
+					CompileErrorUtility.Clear();
 					var result = RoslynUtility.CompileFilesAndSave(Path.GetRandomFileName(), scriptPaths, tempAssemblyPath, false);
+					CompileErrorUtility.RegisterErrors(result);
 					if(result.errors != null && result.errors.Any()) {
 						Debug.LogError(result.GetErrorMessage());
 					}
@@ -659,6 +661,10 @@ namespace MaxyGames.UNode.Editors {
 						EditorProgressBar.ShowProgressBar("Compiling Scripts", 1);
 					});
 					var result = RoslynUtility.CompileFilesAndSave(Path.GetRandomFileName(), scriptPaths, tempAssemblyPath, false);
+					uNodeThreadUtility.Queue(() => {
+						CompileErrorUtility.Clear();
+						CompileErrorUtility.RegisterErrors(result);
+					});
 					if(result == null) {
 						throw new Exception("Something wrong with compile using Roslyn.");
 					}
@@ -824,7 +830,9 @@ namespace MaxyGames.UNode.Editors {
 				}
 				if(compileScripts) {
 					EditorUtility.DisplayProgressBar("Compiling Scripts", "", 1);
+					CompileErrorUtility.Clear();
 					var result = RoslynUtility.CompileFilesAndSave(Path.GetRandomFileName(), scriptPaths, !string.IsNullOrEmpty(assemblyPath) ? assemblyPath : tempAssemblyPath, false);
+					CompileErrorUtility.RegisterErrors(result);
 					if(result.errors != null && result.errors.Any()) {
 						Debug.LogError(result.GetErrorMessage());
 					}
@@ -1010,7 +1018,11 @@ namespace MaxyGames.UNode.Editors {
 						watch.Reset();
 						EditorUtility.DisplayProgressBar("Loading", "Compiling", 1);
 						watch.Start();
+						CompileErrorUtility.Clear();
 						var compileResult = CompileScript(generatedScript);
+						if(graphObject is IGraph compileGraph && compileResult?.errors != null && compileResult.errors.Any()) {
+							CompileErrorUtility.RegisterErrors(compileGraph, informations, compileResult);
+						}
 						watch.Stop();
 #if !NET_STANDARD_2_0
 						if(enableLogging)

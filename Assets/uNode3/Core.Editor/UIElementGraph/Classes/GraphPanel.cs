@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 using MaxyGames.UNode.Editors.UI;
@@ -31,14 +32,33 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
-		private static string ussClassNameActive = "active";
-		private static string ussClassNameSelected = "selected";
+		private const string ussClassNameActive = "active";
+		private const string ussClassNameSelected = "selected";
 
 		private uNodeEditor.TabData tabData => graphEditor.tabData;
 
 		VisualElement classContainer, variableContainer, propertyContainer, graphContainer, functionContainer, eventContainer, constructorContainer, namespaceElement, localContainer, nestedContainer;
 		ClickableElement namespaceButton, classAddButton, functionAddButton, graphAddButton;
 		Dictionary<object, ClickableElement> contentMap = new Dictionary<object, ClickableElement>();
+		string searchFilter = string.Empty;
+
+		[Flags]
+		internal enum PanelSection {
+			None = 0,
+			Classes = 1,
+			Variables = 2,
+			Properties = 4,
+			Graphs = 8,
+			Functions = 16,
+			Events = 32,
+			Constructors = 64,
+			Local = 128,
+			All = Classes | Variables | Properties | Graphs | Functions | Events | Constructors | Local
+		}
+		PanelSection _dirtySections;
+		internal void MarkDirty(PanelSection sections) {
+			_dirtySections |= sections;
+		}
 
 		[SerializeField]
 		bool showClasses = true, showVariables = true, showProperties = true, showFunctions = true, showGraphs = true, showEvents = true, showConstructors = true, showLocal = true, showNested = true;
@@ -52,9 +72,26 @@ namespace MaxyGames.UNode.Editors {
 				scroll = new ScrollView(ScrollViewMode.Vertical) {
 					name = "scroll-view",
 				};
-				//scroll.Add(explorer);
-				scroll.StretchToParentSize();
+				scroll.style.flexGrow = 1;
+				scroll.style.flexShrink = 1;
+				scroll.style.minHeight = 0;
 				Add(scroll);
+				var searchField = new ToolbarSearchField() {
+					name = "panel-search",
+				};
+				searchField.style.alignSelf = Align.Stretch;
+				searchField.style.flexGrow = 0;
+				searchField.style.flexShrink = 1;
+				searchField.style.marginLeft = 4;
+				searchField.style.marginRight = 4;
+				searchField.style.marginTop = 4;
+				searchField.style.marginBottom = 4;
+				searchField.style.width = StyleKeyword.Auto;
+				searchField.RegisterValueChangedCallback(evt => {
+					searchFilter = evt.newValue ?? string.Empty;
+					ReloadView();
+				});
+				scroll.Add(searchField);
 				InitializeView();
 				this.AddManipulator(new ContextualMenuManipulator(evt => {
 					if(tabData.owner is IScriptGraph scriptGraph && ScriptTypeClipboardUtility.CanPaste(scriptGraph)) {
@@ -62,7 +99,6 @@ namespace MaxyGames.UNode.Editors {
 							uNodeEditorUtility.RegisterUndo(scriptGraph as UnityEngine.Object, "Paste Script Type");
 							var pasted = ScriptTypeClipboardUtility.Paste(scriptGraph);
 							if(pasted != null) {
-								graphEditor.Refresh();
 								ReloadView();
 							}
 						});
@@ -84,7 +120,7 @@ namespace MaxyGames.UNode.Editors {
 						});
 					}
 				}));
-				uNodeEditor.onChanged += ReloadView;
+				uNodeEditor.onChanged += OnEditorChanged;
 				uNodeEditor.onSelectionChanged += OnSelectionChanged;
 				ReloadView();
 
@@ -337,8 +373,49 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		private bool HasSearchFilter {
+			get { return !string.IsNullOrEmpty(searchFilter) && !string.IsNullOrWhiteSpace(searchFilter); }
+		}
+
+		private bool MatchesSearch(string text) {
+			if(!HasSearchFilter)
+				return true;
+			if(string.IsNullOrEmpty(text))
+				return false;
+			return text.IndexOf(searchFilter.Trim(), StringComparison.OrdinalIgnoreCase) >= 0;
+		}
+
+		private string GetElementDisplayName(UGraphElement element) {
+			if(element == null)
+				return string.Empty;
+			if(element is IRichName richName) {
+				var name = richName.GetRichName();
+				if(!string.IsNullOrEmpty(name))
+					return uNodeEditorUtility.RemoveHTMLTag(name);
+			}
+			if(element is IPrettyName prettyName) {
+				var name = prettyName.GetPrettyName();
+				if(!string.IsNullOrEmpty(name))
+					return name;
+			}
+			return element.name ?? string.Empty;
+		}
+
+		private string GetUnityObjectDisplayName(UnityEngine.Object obj) {
+			if(obj == null)
+				return string.Empty;
+			string displayName = obj.name;
+			if(obj is IGraph graph) {
+				displayName = graph.GetGraphName();
+			}
+			else if(string.IsNullOrEmpty(displayName) && tabData != null && tabData.owner != null) {
+				displayName = tabData.owner.name;
+			}
+			return displayName ?? string.Empty;
+		}
+
 		public void Dispose() {
-			uNodeEditor.onChanged -= ReloadView;
+			uNodeEditor.onChanged -= OnEditorChanged;
 			uNodeEditor.onSelectionChanged -= OnSelectionChanged;
 		}
 
@@ -382,15 +459,44 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		private bool _markedRepaint;
+		void OnEditorChanged() {
+			MarkRepaint();
+		}
 		public void MarkRepaint() {
 			if(!_markedRepaint) {
 				_markedRepaint = true;
-				uNodeThreadUtility.ExecuteAfterCondition(
-					() => EditorWindow.focusedWindow == uNodeEditor.window,
-					() => {
-						_markedRepaint = false;
-						ReloadView();
-					});
+				uNodeThreadUtility.Queue(() => {
+					_markedRepaint = false;
+					var sections = _dirtySections != PanelSection.None ? _dirtySections : PanelSection.All;
+					_dirtySections = PanelSection.None;
+					ReloadView(sections);
+				});
+			}
+		}
+
+		void RefreshPanel(UGraphElement element, bool refreshGraph = true) {
+			PanelSection section;
+			if(element is Variable) {
+				section = PanelSection.Variables | PanelSection.Local;
+			}
+			else if(element is Property) {
+				section = PanelSection.Properties;
+			}
+			else if(element is Function) {
+				section = PanelSection.Functions | PanelSection.Local;
+			}
+			else if(element is Constructor) {
+				section = PanelSection.Constructors | PanelSection.Local;
+			}
+			else {
+				section = PanelSection.All;
+			}
+			MarkDirty(section);
+			if(refreshGraph) {
+				graphEditor.Refresh();
+			}
+			else {
+				MarkRepaint();
 			}
 		}
 
@@ -436,7 +542,7 @@ namespace MaxyGames.UNode.Editors {
 						if(evt.clickCount == 2 || evt.altKey) {
 							var tempName = current.name;
 							GraphEditorUtility.RefactorVariableName(mPos, current, () => {
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						else if(evt.shiftKey) {
@@ -448,7 +554,7 @@ namespace MaxyGames.UNode.Editors {
 					var mPos = (evt.currentTarget as VisualElement).GetScreenMousePosition(evt.localMousePosition, graphEditor.window);
 					evt.menu.AppendAction("Rename", act => {
 						GraphEditorUtility.RefactorVariableName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					});
 					evt.menu.AppendAction("Inspect...", act => {
@@ -460,7 +566,7 @@ namespace MaxyGames.UNode.Editors {
 						var group = current.parent.AddChild(new UGroupElement() { name = "New Group" });
 						group.PlaceBehind(current);
 						current.SetParent(group);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Find All References", act => {
@@ -472,7 +578,7 @@ namespace MaxyGames.UNode.Editors {
 						evt.menu.AppendAction("Move To Class Variable", act => {
 							if(VariableRefactorUtility.MoveLocalVariableToClassVariable(current)) {
 								uNodeGUIUtility.GUIChanged(graphData.owner, UIChangeType.Important);
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							}
 						});
 					}
@@ -490,21 +596,21 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Move Up", act => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Variable: " + variable.name);
-						GraphEditorUtility.ReorderMoveUp<VariableContainer>(variable);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveUp<VariableContainer>(variable);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendAction("Move Down", act => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Variable: " + variable.name);
-						GraphEditorUtility.ReorderMoveDown<VariableContainer>(variable);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveDown<VariableContainer>(variable);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Duplicate", act => {
 						if(graphData.owner != null)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Variable: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendAction("Copy", act => {
 						GraphEditorUtility.CopyPaste.CopyVariable(current);
@@ -513,14 +619,14 @@ namespace MaxyGames.UNode.Editors {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Variable: " + variable.name);
 						variable.Destroy();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 				};
 				content.removeAction = () => {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Variable: " + current.name);
 					current.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 				//contentMap[variable] = content;
 			}
@@ -542,7 +648,7 @@ namespace MaxyGames.UNode.Editors {
 					var mPos = (evt.currentTarget as VisualElement).GetScreenMousePosition(evt.localMousePosition, graphEditor.window);
 					if(evt.button == 0 && (evt.clickCount == 2 || evt.altKey)) {
 						GraphEditorUtility.RefactorPropertyName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					}
 					else if(evt.button == 0 && evt.shiftKey) {
@@ -553,7 +659,7 @@ namespace MaxyGames.UNode.Editors {
 					var mPos = (evt.currentTarget as VisualElement).GetScreenMousePosition(evt.localMousePosition, graphEditor.window);
 					evt.menu.AppendAction("Rename", act => {
 						GraphEditorUtility.RefactorPropertyName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					});
 					evt.menu.AppendAction("Inspect...", act => {
@@ -565,7 +671,7 @@ namespace MaxyGames.UNode.Editors {
 						var group = current.parent.AddChild(new UGroupElement() { name = "New Group" });
 						group.PlaceBehind(current);
 						current.SetParent(group);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Find All References", act => {
@@ -595,7 +701,7 @@ namespace MaxyGames.UNode.Editors {
 										}
 									});
 								});
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						if(current.setRoot == null) {
@@ -607,7 +713,7 @@ namespace MaxyGames.UNode.Editors {
 									//			func.startNode = node;
 									//		});
 								});
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						if(current.getRoot == null) {
@@ -623,7 +729,7 @@ namespace MaxyGames.UNode.Editors {
 										}
 									});
 								});
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						if(current.getRoot && current.setRoot) {
@@ -631,40 +737,40 @@ namespace MaxyGames.UNode.Editors {
 								uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Getter and Setter");
 								current.getRoot.Destroy();
 								current.setRoot.Destroy();
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						if(current.setRoot) {
 							evt.menu.AppendAction("Remove Setter", act => {
 								uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Setter");
 								current.setRoot.Destroy();
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 						if(current.getRoot) {
 							evt.menu.AppendAction("Remove Getter", act => {
 								uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Getter");
 								current.getRoot.Destroy();
-								graphEditor.Refresh();
+								RefreshPanel(graphElement);
 							});
 						}
 					}
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Move Up", act => {
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Property: " + current.name);
-						GraphEditorUtility.ReorderMoveUp<PropertyContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveUp<PropertyContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendAction("Move Down", act => {
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Down Property: " + current.name);
-						GraphEditorUtility.ReorderMoveDown<PropertyContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveDown<PropertyContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Duplicate", act => {
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Property: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendAction("Copy", act => {
 						GraphEditorUtility.CopyPaste.CopyProperty(current);
@@ -672,14 +778,14 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Remove", act => {
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Property: " + current.name);
 						current.Destroy();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 				};
 				content.removeAction = () => {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Property: " + current.name);
 					current.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 			else if(graphElement is Function function) {
@@ -691,7 +797,7 @@ namespace MaxyGames.UNode.Editors {
 						graphData.currentCanvas = function;
 						graphEditor.SelectionChanged();
 						graphEditor.UpdatePosition();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					}
 				};
 				if(!function.modifier.isPublic) {
@@ -709,7 +815,7 @@ namespace MaxyGames.UNode.Editors {
 					if(evt.button == 0 && (evt.clickCount == 2 || evt.altKey)) {
 						//Rename Function
 						GraphEditorUtility.RefactorFunctionName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					}
 					else if(evt.button == 0 && evt.shiftKey) {
@@ -720,7 +826,7 @@ namespace MaxyGames.UNode.Editors {
 					var mPos = UIElementUtility.GetScreenMousePosition(evt.currentTarget as VisualElement, evt.localMousePosition, graphEditor.window);
 					evt.menu.AppendAction("Rename", (act) => {
 						GraphEditorUtility.RefactorFunctionName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					});
 					evt.menu.AppendAction("Inspect...", (act) => {
@@ -732,7 +838,7 @@ namespace MaxyGames.UNode.Editors {
 						var group = current.parent.AddChild(new UGroupElement() { name = "New Group" });
 						group.PlaceBehind(current);
 						current.SetParent(group);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Find All References", act => {
@@ -746,21 +852,21 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Move Up", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Function: " + current.name);
-						GraphEditorUtility.ReorderMoveUp<FunctionContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveUp<FunctionContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendAction("Move Down", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Down Function: " + current.name);
-						GraphEditorUtility.ReorderMoveDown<FunctionContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveDown<FunctionContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Duplicate", act => {
 						if(graphData.owner != null)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Function: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendAction("Copy", act => {
 						GraphEditorUtility.CopyPaste.CopyFunction(current);
@@ -769,14 +875,14 @@ namespace MaxyGames.UNode.Editors {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Function: " + current.name);
 						current.Destroy();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 				};
 				content.removeAction = () => {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Function: " + current.name);
 					current.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 			else if(graphElement is Constructor ctor) {
@@ -789,7 +895,7 @@ namespace MaxyGames.UNode.Editors {
 						graphData.currentCanvas = ctor;
 						graphEditor.SelectionChanged();
 						graphEditor.UpdatePosition();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					}
 				};
 				content.GetDragGenericData = () => {
@@ -817,28 +923,28 @@ namespace MaxyGames.UNode.Editors {
 						var group = current.parent.AddChild(new UGroupElement() { name = "New Group" });
 						group.PlaceBehind(current);
 						current.SetParent(group);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Move Up", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Constructor: " + current.name);
-						GraphEditorUtility.ReorderMoveUp<ConstructorContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveUp<ConstructorContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendAction("Move Down", (act) => {
 						if(graphData.owner) {
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Down Constructor: " + current.name);
 						}
-						GraphEditorUtility.ReorderMoveDown<ConstructorContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveDown<ConstructorContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Duplicate", act => {
 						if(graphData.owner != null)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate Constructor: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendAction("Copy", act => {
 						GraphEditorUtility.CopyPaste.CopyConstructor(current);
@@ -847,14 +953,14 @@ namespace MaxyGames.UNode.Editors {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Constructor: " + current.name);
 						current.Destroy();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 				};
 				content.removeAction = () => {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Constructor: " + current.name);
 					current.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 			else if(graphElement is MainGraphContainer mainContainer) {
@@ -866,7 +972,7 @@ namespace MaxyGames.UNode.Editors {
 						graphData.ClearSelection();
 						graphData.currentCanvas = null;
 						graphEditor.SelectionChanged();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 						graphEditor.UpdatePosition();
 					};
 				}
@@ -893,7 +999,7 @@ namespace MaxyGames.UNode.Editors {
 								child.PlaceInFront(graphElement);
 							}
 							graphElement.Destroy();
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 							return;
 						}
 						else if(option == 2) {
@@ -903,7 +1009,7 @@ namespace MaxyGames.UNode.Editors {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Group: " + graphElement.name);
 					graphElement.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 			else if(graphElement is NodeContainer container) {
@@ -915,7 +1021,7 @@ namespace MaxyGames.UNode.Editors {
 						graphData.currentCanvas = container;
 						graphEditor.SelectionChanged();
 						graphEditor.UpdatePosition();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					}
 				};
 				content.GetDragGenericData = () => {
@@ -930,7 +1036,7 @@ namespace MaxyGames.UNode.Editors {
 					if(evt.button == 0 && (evt.clickCount == 2 || evt.altKey)) {
 						//Rename
 						GraphEditorUtility.RefactorElementName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					}
 					else if(evt.button == 0 && evt.shiftKey) {
@@ -941,7 +1047,7 @@ namespace MaxyGames.UNode.Editors {
 					var mPos = UIElementUtility.GetScreenMousePosition(evt.currentTarget as VisualElement, evt.localMousePosition, graphEditor.window);
 					evt.menu.AppendAction("Rename", (act) => {
 						GraphEditorUtility.RefactorElementName(mPos, current, () => {
-							graphEditor.Refresh();
+							RefreshPanel(graphElement);
 						});
 					});
 					evt.menu.AppendAction("Inspect...", (act) => {
@@ -953,7 +1059,7 @@ namespace MaxyGames.UNode.Editors {
 						var group = current.parent.AddChild(new UGroupElement() { name = "New Group" });
 						group.PlaceBehind(current);
 						current.SetParent(group);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendSeparator("");
 					//TODO: add support to find reference
@@ -968,21 +1074,21 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Move Up", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up: " + current.name);
-						GraphEditorUtility.ReorderMoveUp<EventGraphContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveUp<EventGraphContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendAction("Move Down", (act) => {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Down: " + current.name);
-						GraphEditorUtility.ReorderMoveDown<EventGraphContainer>(current);
-						graphEditor.Refresh();
+						if(!HasSearchFilter) GraphEditorUtility.ReorderMoveDown<EventGraphContainer>(current);
+						RefreshPanel(graphElement, false);
 					});
 					evt.menu.AppendSeparator("");
 					evt.menu.AppendAction("Duplicate", act => {
 						if(graphData.owner != null)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Duplicate: " + current.name);
 						GraphEditorUtility.CopyPaste.Duplicate(current);
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 					evt.menu.AppendAction("Copy", act => {
 						GraphEditorUtility.CopyPaste.CopyNodeContainer(current);
@@ -991,14 +1097,14 @@ namespace MaxyGames.UNode.Editors {
 						if(graphData.owner)
 							uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove: " + current.name);
 						current.Destroy();
-						graphEditor.Refresh();
+						RefreshPanel(graphElement);
 					});
 				};
 				content.removeAction = () => {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove: " + current.name);
 					current.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 			else {
@@ -1011,7 +1117,7 @@ namespace MaxyGames.UNode.Editors {
 					if(graphData.owner)
 						uNodeEditorUtility.RegisterUndo(graphData.owner, "Remove Element: " + graphElement.name);
 					graphElement.Destroy();
-					graphEditor.Refresh();
+					RefreshPanel(graphElement);
 				};
 			}
 		}
@@ -1048,6 +1154,14 @@ namespace MaxyGames.UNode.Editors {
 							if(data == null) {
 								data = evt => {
 									graphElement.expanded = evt.newValue;
+									var graph = graphData.graphData;
+									foreach(var w in uNodeEditor.openWindows) {
+										if(w == null || w == graphEditor.window)
+											continue;
+										if(w.graphEditor is UIElementGraph editor && editor.graphView != null && ReferenceEquals(editor.graphData?.graphData, graph)) {
+											editor.ReloadGraphPanel();
+										}
+									}
 								};
 								toggle[0].userData = data;
 							}
@@ -1067,7 +1181,9 @@ namespace MaxyGames.UNode.Editors {
 #endif
 				//Create the dragger handler
 				var dragger = new TreeViewDragger(treeView);
-				dragger.dragAndDropController = new TreeViewUGraphElementDragAndDropController(treeView, container);
+				var dragController = new TreeViewUGraphElementDragAndDropController(treeView, container, () => { MarkDirty(PanelSection.All); MarkRepaint(); });
+				dragController.enableReordering = !HasSearchFilter;
+				dragger.dragAndDropController = dragController;
 				//Add the tree view to container
 				viewContainer.Add(treeView);
 			}
@@ -1101,12 +1217,19 @@ namespace MaxyGames.UNode.Editors {
 					foreach(var child in parent) {
 						if(child is MainGraphContainer) {
 							if(desiredGraph is IMacroGraph || desiredGraph is IStateGraph state && state.CanCreateStateGraph || desiredGraph is ICustomMainGraph) {
-								roots.Add(new TreeViewItemData<UGraphElement>(child.id, child, GetElements(child)));
+								var mainChildren = GetElements(child);
+								if(!HasSearchFilter || MatchesSearch(GetElementDisplayName(child)) || (mainChildren != null && mainChildren.Count > 0)) {
+									roots.Add(new TreeViewItemData<UGraphElement>(child.id, child, mainChildren));
+								}
 							}
 							continue;
 
 						}
-						roots.Add(new TreeViewItemData<UGraphElement>(child.id, child, GetElements(child)));
+						var childElements = GetElements(child);
+						if(HasSearchFilter && !MatchesSearch(GetElementDisplayName(child)) && (childElements == null || childElements.Count == 0)) {
+							continue;
+						}
+						roots.Add(new TreeViewItemData<UGraphElement>(child.id, child, childElements));
 					}
 					return roots;
 				}
@@ -1127,7 +1250,12 @@ namespace MaxyGames.UNode.Editors {
 				treeView.ShowElement();
 				treeView.SetRootItems(items);
 				treeView.Rebuild();
-				SetExpands(container, treeView);
+				if(HasSearchFilter) {
+					treeView.ExpandAll();
+				}
+				else {
+					SetExpands(container, treeView);
+				}
 			}
 			else {
 				treeView.HideElement();
@@ -1139,7 +1267,11 @@ namespace MaxyGames.UNode.Editors {
 			public Action<ContextualMenuPopulateEvent> contextMenuEvent;
 		}
 
-		void ReloadView() {
+		internal void ReloadView() {
+			ReloadView(PanelSection.All);
+		}
+
+		void ReloadView(PanelSection sections) {
 			contentMap.Clear();
 			//{//Namespace
 			//	if(editorData.graphData != null || !(editorData.graph is IIndependentGraph)) {
@@ -1151,7 +1283,7 @@ namespace MaxyGames.UNode.Editors {
 			//		namespaceElement.SetDisplay(false);
 			//	}
 			//}
-			{//Classes
+			if((sections & PanelSection.Classes) != 0) {//Classes
 				classContainer.SetDisplay(true);
 				for(int i = 0; i < classContainer.childCount; i++) {
 					classContainer[i].RemoveFromHierarchy();
@@ -1195,14 +1327,7 @@ namespace MaxyGames.UNode.Editors {
 								Texture icon = uNodeEditorUtility.GetTypeIcon(unityObject);
 								element.ShowIcon(icon);
 
-								string displayName = unityObject.name;
-								if(unityObject is IGraph graph) {
-									displayName = graph.GetGraphName();
-								}
-								else if(string.IsNullOrEmpty(displayName)) {
-									displayName = tabData.owner.name;
-								}
-								element.label.text = displayName;
+								element.label.text = GetUnityObjectDisplayName(unityObject);
 
 								element.GetDragGenericData = () => {
 									var result = new Dictionary<string, object>();
@@ -1242,6 +1367,16 @@ namespace MaxyGames.UNode.Editors {
 									evt.menu.AppendAction("Inspect...", act => {
 										CustomInspector.Inspect(mPos, new GraphEditorData(unityObject));
 									});
+									if(unityObject is IGraph || unityObject is IScriptGraph || unityObject is IScriptGraphType) {
+										evt.menu.AppendAction("Open in New Window", act => {
+											try {
+												uNodeEditor.OpenInNewWindow(unityObject);
+											}
+											catch(System.Exception ex) {
+												Debug.LogException(ex);
+											}
+										});
+									}
 									if(unityObject is IReflectionType) {
 										var rType = (unityObject as IReflectionType).ReflectionType;
 										if(rType != null) {
@@ -1321,7 +1456,7 @@ namespace MaxyGames.UNode.Editors {
 							var scriptGraph = tabData.owner as IScriptGraph;
 							//Create the dragger handler
 							var dragger = new TreeViewDragger(treeView);
-							dragger.dragAndDropController = new TreeViewCustomDragAndDropController(treeView, (id, parentId, childIndex) => {
+							var dragController = new TreeViewCustomDragAndDropController(treeView, (id, parentId, childIndex) => {
 								Undo.RegisterCompleteObjectUndo(tabData.owner, "reorder");
 
 								var source = treeView.GetItemDataForId<UnityEngine.Object>(id);
@@ -1348,14 +1483,19 @@ namespace MaxyGames.UNode.Editors {
 									//var parent = treeView.GetItemDataForId<UnityEngine.Object>(parentId);
 
 								}
-								graphEditor.Refresh();
+								MarkDirty(PanelSection.Classes);
+								MarkRepaint();
 							});
+							dragController.enableReordering = !HasSearchFilter;
+							dragger.dragAndDropController = dragController;
 						}
 						else {
 							var dragger = new TreeViewDragger(treeView);
-							dragger.dragAndDropController = new TreeViewCustomDragAndDropController(treeView, (id, parentId, childIndex) => {
+							var dragController = new TreeViewCustomDragAndDropController(treeView, (id, parentId, childIndex) => {
 
 							});
+							dragController.enableReordering = !HasSearchFilter;
+							dragger.dragAndDropController = dragController;
 						}
 						//Add the tree view to container
 						classContainer.Add(treeView);
@@ -1368,6 +1508,8 @@ namespace MaxyGames.UNode.Editors {
 						var types = scriptGraph.TypeList.references;
 						var items = new List<TreeViewItemData<UnityEngine.Object>>(types.Count);
 						foreach(var cls in types) {
+							if(HasSearchFilter && !MatchesSearch(GetUnityObjectDisplayName(cls)))
+								continue;
 							items.Add(new TreeViewItemData<UnityEngine.Object>(cls.GetHashCode(), cls, null));
 						}
 						if(items.Count > 0) {
@@ -1381,15 +1523,20 @@ namespace MaxyGames.UNode.Editors {
 						}
 					}
 					else if(treeView != null && tabData != null && tabData.owner != null) {
-						treeView.ShowElement();
-						treeView.SetRootItems(
-							new List<TreeViewItemData<UnityEngine.Object>>() {
+						if(HasSearchFilter && !MatchesSearch(GetUnityObjectDisplayName(tabData.owner))) {
+							treeView.HideElement();
+						}
+						else {
+							treeView.ShowElement();
+							treeView.SetRootItems(
+								new List<TreeViewItemData<UnityEngine.Object>>() {
 									new TreeViewItemData<UnityEngine.Object>(
 										tabData.owner.GetHashCode(),
 										tabData.owner)
-							}
-						);
-						treeView.Rebuild();
+								}
+							);
+							treeView.Rebuild();
+						}
 					}
 				}
 				else {
@@ -1397,6 +1544,7 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			var graphSystem = GraphEditorUtility.GetGraphSystem(graphData.graph as UnityEngine.Object);
+			if((sections & PanelSection.Variables) != 0) {
 			//Variables
 			if(graphData.graph != null && graphData.graph is IGraphWithVariables) {
 				variableContainer.parent.SetDisplay(true);
@@ -1414,6 +1562,8 @@ namespace MaxyGames.UNode.Editors {
 			else {
 				variableContainer.parent.SetDisplay(false);
 			}
+			}
+			if((sections & PanelSection.Properties) != 0) {
 			//Properties
 			if(graphData.graph != null && (graphData.graph is IGraphWithProperties || graphData.graph.GetProperties().Any())) {
 				propertyContainer.parent.SetDisplay(true);
@@ -1432,6 +1582,8 @@ namespace MaxyGames.UNode.Editors {
 				propertyContainer.parent.SetDisplay(false);
 			}
 
+			}
+			if((sections & PanelSection.Graphs) != 0) {
 			//Graphs
 			if(graphData.graph != null && (graphData.graph is IStateGraph state && state.CanCreateStateGraph || graphData.graph is IMacroGraph || graphData.graph is ICustomMainGraph || graphData.graph is IGraphWithEventGraph evtGraph && evtGraph.SupportedEventGraphs?.Count > 0)) {
 				if(showGraphs) {
@@ -1456,6 +1608,8 @@ namespace MaxyGames.UNode.Editors {
 				graphContainer.parent.SetDisplay(false);
 			}
 
+			}
+			if((sections & PanelSection.Functions) != 0) {
 			//Functions
 			if(graphData.graph != null && graphData.graph is IGraphWithFunctions) {
 				functionContainer.parent.SetDisplay(true);
@@ -1479,6 +1633,8 @@ namespace MaxyGames.UNode.Editors {
 			else {
 				functionContainer.parent.SetDisplay(false);
 			}
+			}
+			if((sections & PanelSection.Events) != 0) {
 			//Events
 			if(desiredGraph is IStateGraph stateGraph && stateGraph.CanCreateStateGraph) {
 				eventContainer.SetDisplay(true);
@@ -1550,16 +1706,16 @@ namespace MaxyGames.UNode.Editors {
 										if(index > 0) {
 											uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Up Event: " + eventNode.GetTitle());
 											eventNode.nodeObject.PlaceBehind(treeView.GetItemDataForIndex<BaseEventNode>(index - 1));
-											graphEditor.Refresh();
-											graphEditor.Refresh();
+											MarkDirty(PanelSection.All);
+											MarkRepaint();
 										}
 									});
 									evt.menu.AppendAction("Move Down", (act) => {
 										if(index + 1 < events.Length) {
 											uNodeEditorUtility.RegisterUndo(graphData.owner, "Move Down Event: " + eventNode.GetTitle());
 											eventNode.nodeObject.PlaceInFront(treeView.GetItemDataForIndex<BaseEventNode>(index + 1));
-											graphEditor.Refresh();
-											graphEditor.Refresh();
+											MarkDirty(PanelSection.All);
+											MarkRepaint();
 										}
 									});
 									evt.menu.AppendSeparator("");
@@ -1634,6 +1790,8 @@ namespace MaxyGames.UNode.Editors {
 
 						var items = new List<TreeViewItemData<BaseEventNode>>(events.Length);
 						foreach(var cls in events) {
+							if(HasSearchFilter && !MatchesSearch(cls.GetTitle()))
+								continue;
 							items.Add(new TreeViewItemData<BaseEventNode>(cls.id, cls, null));
 						}
 						if(items.Count > 0) {
@@ -1654,6 +1812,8 @@ namespace MaxyGames.UNode.Editors {
 			else {
 				eventContainer.parent.SetDisplay(false);
 			}
+			}
+			if((sections & PanelSection.Constructors) != 0) {
 			//Constructor
 			if(graphData.graph != null && (graphData.graph is IGraphWithConstructors && graphData.graphData.constructorContainer.childCount > 0)) {
 				constructorContainer.parent.SetDisplay(true);
@@ -1671,6 +1831,8 @@ namespace MaxyGames.UNode.Editors {
 			else {
 				constructorContainer.parent.SetDisplay(false);
 			}
+			}
+			if((sections & PanelSection.Local) != 0) {
 			//Local Variable
 			if(graphData.graph != null && graphData.selectedRoot is ILocalVariableSystem) {
 				localContainer.parent.SetDisplay(true);
@@ -1837,13 +1999,14 @@ namespace MaxyGames.UNode.Editors {
 			//} else {
 			//	enumContainer.parent.SetDisplay(false);
 			//}
+			}
 			UpdateView();
 			var scrollOffset = scroll.scrollOffset;
 			uNodeThreadUtility.ExecuteOnce(() => {
 				if(scroll != null && scroll.scrollOffset == Vector2.zero) {
 					scroll.scrollOffset = scrollOffset;
 				}
-			}, "[GRAPH-PANEL-UpdateScroller]");
+			}, "[GRAPH-PANEL-UpdateScroller]:" + GetHashCode());
 		}
 
 		#region Other
@@ -1928,22 +2091,19 @@ namespace MaxyGames.UNode.Editors {
 					var selected = graphData.selecteds.First();
 					if(selected is Variable) {
 						GraphEditorUtility.RefactorVariableName(Event.current.mousePosition, selected as Variable, () => {
-							graphData.Refresh();
-							ReloadView();
+							graphEditor.Refresh();
 						});
 						return true;
 					}
 					else if(selected is Property) {
 						GraphEditorUtility.RefactorPropertyName(Event.current.mousePosition, selected as Property, () => {
-							graphData.Refresh();
-							ReloadView();
+							graphEditor.Refresh();
 						});
 						return true;
 					}
 					else if(selected is Function) {
 						GraphEditorUtility.RefactorFunctionName(Event.current.mousePosition, selected as Function, () => {
-							graphData.Refresh();
-							ReloadView();
+							graphEditor.Refresh();
 						});
 						return true;
 					}

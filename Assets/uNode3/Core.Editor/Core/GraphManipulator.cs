@@ -1815,6 +1815,9 @@ namespace MaxyGames.UNode.Editors {
 						GraphEditorUtility.ShowGraphInheritanceHeirarchy(graph);
 					}, DropdownMenuAction.AlwaysEnabled);
 				}
+				yield return new DropdownMenuAction("Export as Template...", evt => {
+					GraphTemplateUtility.ExportCurrentGraph(graph);
+				}, DropdownMenuAction.AlwaysEnabled);
 				var converters = GraphEditorUtility.FindGraphConverters();
 				var current = graph;
 				for(int x = 0; x < converters.Count; x++) {
@@ -2342,7 +2345,7 @@ namespace MaxyGames.UNode.Editors {
 				//}
 				//else {
 				//}
-				menu.AddItem(new GUIContent("Compile Current Graph"), false, () => {
+				menu.AddItem(new GUIContent("Compile This Graph (F10)"), false, () => {
 					graphEditor.window?.GenerateSource();
 				});
 				menu.AddItem(new GUIContent("Compile Opened C# Graphs"), false, () => {
@@ -2366,11 +2369,11 @@ namespace MaxyGames.UNode.Editors {
 					GenerationUtility.GenerateNativeGraphsInProject();
 				});
 				menu.AddSeparator("");
-				menu.AddItem(new GUIContent("Compile Graphs (Project)"), false, () => {
+				menu.AddItem(new GUIContent("Compile Runtime Graphs (Project)"), false, () => {
 					uNodeEditor.AutoSaveCurrentGraph();
 					GenerationUtility.GenerateCSharpScript();
 				});
-				menu.AddItem(new GUIContent("Compile Graphs (Project + Scenes)"), false, () => {
+				menu.AddItem(new GUIContent("Compile Runtime Graphs (Project + Scenes)"), false, () => {
 					uNodeEditor.AutoSaveCurrentGraph();
 					GenerationUtility.GenerateCSharpScriptIncludingSceneGraphs();
 				});
@@ -2417,11 +2420,11 @@ namespace MaxyGames.UNode.Editors {
 				else {
 					GenerationUtility.MarkGraphDirty(tabData.owner);
 					if(preferenceData.generatorData.compilationMethod == CompilationMethod.Unity) {
-						menu.AddItem(new GUIContent("Compile Graphs (Project)"), false, () => {
+						menu.AddItem(new GUIContent("Compile Runtime Graphs (Project)"), false, () => {
 							uNodeEditor.AutoSaveCurrentGraph();
 							GenerationUtility.GenerateCSharpScript();
 						});
-						menu.AddItem(new GUIContent("Compile Graphs (Project + Scenes)"), false, () => {
+						menu.AddItem(new GUIContent("Compile Runtime Graphs (Project + Scenes)"), false, () => {
 							uNodeEditor.AutoSaveCurrentGraph();
 							GenerationUtility.GenerateCSharpScriptIncludingSceneGraphs();
 						});

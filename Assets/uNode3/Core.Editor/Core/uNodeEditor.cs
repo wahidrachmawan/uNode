@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
@@ -6,17 +6,8 @@ using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
-using UnityEditor.IMGUI.Controls;
+using MaxyGames.UNode;
 
-#if UNITY_6000_2_OR_NEWER
-using TView = UnityEditor.IMGUI.Controls.TreeView<int>;
-using TViewItem = UnityEditor.IMGUI.Controls.TreeViewItem<int>;
-using TViewState = UnityEditor.IMGUI.Controls.TreeViewState<int>;
-#else
-using TView = UnityEditor.IMGUI.Controls.TreeView;
-using TViewItem = UnityEditor.IMGUI.Controls.TreeViewItem;
-using TViewState = UnityEditor.IMGUI.Controls.TreeViewState;
-#endif
 
 namespace MaxyGames.UNode.Editors {
 	public enum PanelPosition {
@@ -30,182 +21,13 @@ namespace MaxyGames.UNode.Editors {
 		#endregion
 
 		#region Classes
-		public class GraphExplorerTree : TView {
-			public HierarchyGraphTree selected;
-
-			Dictionary<int, TViewItem> treeMap;
-
-			public GraphExplorerTree() : base(new TViewState()) {
-				showAlternatingRowBackgrounds = true;
-				showBorder = true;
-				Reload();
-			}
-
-			protected override TViewItem BuildRoot() {
-				return new TViewItem { id = 0, depth = -1 };
-			}
-
-			protected override bool CanChangeExpandedState(TViewItem item) {
-				return false;
-			}
-
-			protected override IList<TViewItem> BuildRows(TViewItem root) {
-				var rows = GetRows() ?? new List<TViewItem>();
-				rows.Clear();
-				var assets = GraphEditorUtility.FindAllGraphAssets();
-				var graphDic = new Dictionary<string, List<(string, UnityEngine.Object)>>();
-				void DoAddTree(UnityEngine.Object asset) {
-					if(asset is IScriptGraph scriptGraph) {
-						var types = scriptGraph.TypeList;
-						foreach(var type in types) {
-							DoAddTree(type);
-						}
-					}
-					else if(asset is IGraph graph) {
-						var id = graph is MacroGraph ? "Macro" : graph.GetGraphNamespace();
-						if(string.IsNullOrEmpty(id)) {
-							id = "global";
-						}
-						if(!graphDic.TryGetValue(id, out var graphs)) {
-							graphs = new List<(string, UnityEngine.Object)>();
-							graphDic.Add(id, graphs);
-						}
-						graphs.Add((graph.GetGraphName(), asset));
-					}
-				}
-				foreach(var asset in assets) {
-					DoAddTree(asset);
-				}
-				var dic = graphDic.ToList();
-				dic.Sort((x, y) => string.Compare(x.Key, y.Key, StringComparison.OrdinalIgnoreCase));
-				treeMap = new Dictionary<int, TViewItem>();
-				foreach(var pair in dic) {
-					var graphs = pair.Value;
-					graphs.Sort((x, y) => string.Compare(x.Item1, y.Item1, StringComparison.OrdinalIgnoreCase));
-					TViewItem nsTree = root;
-					if(!hasSearch) {
-						nsTree = new HiearchyNamespaceTree(string.IsNullOrEmpty(pair.Key) ? "global" : pair.Key, -1);
-						root.AddChild(nsTree);
-						rows.Add(nsTree);
-						treeMap[nsTree.id] = nsTree;
-					}
-					foreach(var (displayName, asset) in graphs) {
-						if(hasSearch) {
-							if(displayName.IndexOf(searchString, StringComparison.OrdinalIgnoreCase) >= 0) {
-								TViewItem tree;
-								if(asset is GraphAsset graph) {
-									tree = new HierarchyGraphTree(graph, -1);
-									if(!string.IsNullOrEmpty(graph.GraphData.comment)) {
-										var strs = graph.GraphData.comment.Split('\n');
-										for(int i = 0; i < strs.Length; i++) {
-											if(string.IsNullOrEmpty(strs[i]))
-												continue;
-											var summary = new HierarchySummaryTree(strs[i], tree);
-											summary.id = uNodeEditorUtility.GetUIDFromString(tree.id.ToString() + "[SUMMARY]" + i.ToString());
-											nsTree.AddChild(summary);
-											rows.Add(summary);
-											treeMap[summary.id] = summary;
-										}
-									}
-								}
-								else {
-									//TODO: display enum
-									tree = null;
-								}
-								if(tree != null) {
-									nsTree.AddChild(tree);
-									rows.Add(tree);
-									treeMap[tree.id] = tree;
-								}
-							}
-						}
-						else {
-							if(asset is GraphAsset graph) {
-								var tree = new HierarchyGraphTree(graph, -1);
-								if(!string.IsNullOrEmpty(graph.GraphData.comment)) {
-									var strs = graph.GraphData.comment.Split('\n');
-									for(int i = 0; i < strs.Length; i++) {
-										if(string.IsNullOrEmpty(strs[i]))
-											continue;
-										var summary = new HierarchySummaryTree(strs[i], tree);
-										summary.id = uNodeEditorUtility.GetUIDFromString(tree.id.ToString() + "[SUMMARY]" + i.ToString());
-										nsTree.AddChild(summary);
-										rows.Add(summary);
-										treeMap[summary.id] = summary;
-									}
-								}
-								nsTree.AddChild(tree);
-								rows.Add(tree);
-								treeMap[tree.id] = tree;
-							}
-						}
-					}
-				}
-				SetupDepthsFromParentsAndChildren(root);
-				return rows;
-			}
-
-			protected override void SelectionChanged(IList<int> selectedIds) {
-				if(selectedIds.Count > 0) {
-					var tree = treeMap[selectedIds.FirstOrDefault()];
-					if(tree is HierarchyGraphTree graphTree) {
-						selected = graphTree;
-					}
-					else if(tree is HierarchySummaryTree summaryTree) {
-						selected = summaryTree.owner as HierarchyGraphTree;
-					}
-				}
-				else {
-					selected = null;
-				}
-			}
-
-			protected override bool CanMultiSelect(TViewItem item) {
-				return false;
-			}
-
-			protected override void DoubleClickedItem(int id) {
-				if(treeMap.TryGetValue(id, out var tree)) {
-					if(tree is HierarchyGraphTree graphTree) {
-						Open(graphTree.graph);
-					}
-					else if(tree is HierarchySummaryTree summaryTree) {
-						graphTree = summaryTree.owner as HierarchyGraphTree;
-						if(graphTree != null) {
-							Open(graphTree.graph);
-						}
-					}
-				}
-			}
-
-			protected override void RowGUI(RowGUIArgs args) {
-				Event evt = Event.current;
-				if(evt.type == EventType.Repaint) {
-					#region Draw Row
-					Rect labelRect = args.rowRect;
-					labelRect.x += GetContentIndent(args.item);
-					//if(args.selected) {
-					//	uNodeGUIStyle.itemStatic.Draw(labelRect, new GUIContent(args.label, icon), false, false, false, false);
-					//} else {
-					//	uNodeGUIStyle.itemNormal.Draw(labelRect, new GUIContent(args.label, icon), false, false, false, false);
-					//}
-					if(args.item is HierarchySummaryTree) {
-						uNodeGUIStyle.itemNormal.Draw(labelRect, new GUIContent(uNodeUtility.WrapTextWithColor("//" + args.label, uNodeUtility.GetRichTextSetting().summaryColor), args.item.icon), false, false, false, false);
-					}
-					else {
-						uNodeGUIStyle.itemNormal.Draw(labelRect, new GUIContent(args.label, args.item.icon), false, false, false, false);
-					}
-					#endregion
-				}
-				//base.RowGUI(args);
-			}
-		}
-
 		[Serializable]
-		class EditorTabDatas {
+		public class EditorTabDatas {
 			public int selectedIndex;
 			public TabData main = new TabData();
 			public List<TabData> datas = new List<TabData>();
+			//Remembered window position/size so it restores across domain reload and restarts.
+			public Rect windowPosition;
 
 			[System.Runtime.Serialization.OnDeserialized]
 			void OnDeserialized() {
@@ -216,10 +38,14 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 		[SerializeField]
-		private EditorTabDatas tabList;
+		public EditorTabDatas tabList;
 
 		[Serializable]
 		public class TabData {
+			/// <summary>
+			/// When true, Open from another tool does not switch this tab away.
+			/// </summary>
+			public bool locked;
 			public List<GraphEditorData> graphDatas = new List<GraphEditorData>();
 
 			[SerializeField]
@@ -737,18 +563,45 @@ namespace MaxyGames.UNode.Editors {
 
 		#region Variables
 		/// <summary>
-		/// The uNode editor instance
+		/// The focused uNode editor window
 		/// </summary>
 		public static uNodeEditor window;
+
+		private static readonly List<uNodeEditor> _openWindows = new List<uNodeEditor>();
+
+		/// <summary>
+		/// All open uNode editor windows.
+		/// </summary>
+		public static IReadOnlyList<uNodeEditor> openWindows {
+			get {
+				_openWindows.RemoveAll(w => w == null);
+				return _openWindows;
+			}
+		}
+
+		[SerializeField]
+		private int m_windowId;
+
+		internal const string EDITOR_DATA_KEY = "GraphEditorData";
+		private const string WINDOW_DATABASE_KEY = "GraphEditorWindowDatabase";
+
+		[Serializable]
+		class EditorWindowDatabase {
+			public int nextWindowId = 1;
+			public bool legacyDataMigrated;
+			public int lastClosedWindowId;
+		}
 		#endregion
 
 		#region Properties
+		private GraphEditor _graphEditor;
+
 		/// <summary>
-		/// The graph editor.
+		/// The graph editor owned by this window.
 		/// </summary>
 		public GraphEditor graphEditor {
 			get {
-				return uNodePreference.nodeGraph;
+				return _graphEditor;
 			}
 		}
 
@@ -793,25 +646,27 @@ namespace MaxyGames.UNode.Editors {
 			uNodeEditor.RefreshEditor(true);
 		}
 
-		private void OnBreakPointHit(object owner, int graphID, int nodeID) {
-#if UNITY_6000_4_OR_NEWER
-			var obj = EditorUtility.EntityIdToObject(EntityId.FromULong((ulong)graphID));
-#else
-			var obj = EditorUtility.InstanceIDToObject(graphID);
-#endif
-			if(obj == null) {
-				foreach(var g in GraphEditorUtility.FindAllGraphAssets()) {
-					if(g is IGraph && uNodeUtility.GetObjectID(g) == graphID) {
-						obj = g;
-					}
+		public static void OnBreakPointHit(object owner, int graphID, int nodeID) {
+			IGraph graph = null;
+			foreach(var g in GraphEditorUtility.FindAllGraphAssets()) {
+				if(g is IGraph gGraph && uNodeUtility.GetObjectID(g) == graphID) {
+					graph = gGraph;
+					break;
 				}
 			}
-			var graph = obj as IGraph;
 			if(graph != null) {
 				var element = graph.GraphData.GetElementByID(nodeID);
 				if(element != null) {
 					Highlight(element);
-					graphData.SetAutoDebugTarget(owner);
+					var target = window;
+					if(target != null) {
+						target.graphData?.SetAutoDebugTarget(owner);
+						target.graphEditor?.Repaint();
+					}
+					GraphDebugWindow.NotifyBreakpointHit(element);
+					if(element.graphContainer is UnityEngine.Object graphOwner) {
+						RefreshEditorsFor(graphOwner);
+					}
 				}
 			}
 		}
@@ -856,6 +711,35 @@ namespace MaxyGames.UNode.Editors {
 			//else if(Application.isPlaying && window.graphData.graph is uNodeRuntime runtime && runtime.originalGraph != null) {
 			//	GraphEditorUtility.SaveRuntimeGraph(runtime);
 			//}
+		}
+
+		/// <summary>
+		/// Save the selected graph of every open editor window.
+		/// </summary>
+		public static void SaveAllOpenGraphs() {
+			var saved = new HashSet<UnityEngine.Object>();
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
+				foreach(var tab in w.tabDatas) {
+					if(tab != null && tab.owner != null && saved.Add(tab.owner)) {
+						GraphEditorUtility.SaveGraph(tab.owner);
+					}
+				}
+				var selected = w.selectedTab;
+				if(selected != null && selected.owner != null && saved.Add(selected.owner)) {
+					GraphEditorUtility.SaveGraph(selected.owner);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Save the selected graph of every open editor window when not in play mode.
+		/// </summary>
+		public static void AutoSaveAllOpenGraphs() {
+			if(Application.isPlaying)
+				return;
+			SaveAllOpenGraphs();
 		}
 
 		public static void SaveOptions() {
@@ -907,34 +791,71 @@ namespace MaxyGames.UNode.Editors {
 
 		#region GUI
 		private void OnEnable() {
+			if(!_openWindows.Contains(this)) {
+				_openWindows.Add(this);
+			}
 			window = this;
-			uNodeGUIUtility.onGUIChanged -= GUIChanged;
-			uNodeGUIUtility.onGUIChanged += GUIChanged;
 			EditorApplication.playModeStateChanged -= OnPlaymodeStateChanged;
 			EditorApplication.playModeStateChanged += OnPlaymodeStateChanged;
-			GraphDebug.Breakpoint.onBreakPointHit -= OnBreakPointHit;
-			GraphDebug.Breakpoint.onBreakPointHit += OnBreakPointHit;
 			LoadEditorData();
 			if(!hasLoad) {
 				LoadOptions();
 				hasLoad = true;
 			}
-			graphEditor.window = this;
-			graphEditor.OnEnable();
+			_graphEditor = uNodePreference.CreateGraphEditor();
+			_graphEditor.window = this;
+			_graphEditor.OnEnable();
 			Refresh();
+			UpdateAllWindowTitles();
+		}
+
+		private void OnFocus() {
+			window = this;
+			cached.errorRefreshTime = -1;
+			UpdateWindowTitle();
+			Repaint();
+		}
+
+		private void OnDestroy() {
+			RemoveFromOpenWindows();
+			UpdateAllWindowTitles();
+		}
+
+		void RemoveFromOpenWindows() {
+			_openWindows.Remove(this);
+			if(window == this) {
+				window = null;
+				for(int i = _openWindows.Count - 1; i >= 0; i--) {
+					var w = _openWindows[i];
+					if(w != null) {
+						window = w;
+						break;
+					}
+				}
+			}
 		}
 
 		bool hasLoad = false;
 		void OnDisable() {
-			uNodeGUIUtility.onGUIChanged -= GUIChanged;
 			EditorApplication.playModeStateChanged -= OnPlaymodeStateChanged;
 			SaveEditorData();
+			if(m_windowId > 0) {
+				var database = LoadWindowDatabase();
+				database.lastClosedWindowId = m_windowId;
+				SaveWindowDatabase(database);
+			}
 			if(!hasLoad) {
 				LoadOptions();
 				hasLoad = true;
 			}
 			SaveOptions();
-			graphEditor.OnDisable();
+			//Remove from the open-window list before disposing the graph editor so another window
+			//that broadcasts a GUI change while this one is closing cannot reach a disposed view.
+			RemoveFromOpenWindows();
+			if(_graphEditor != null) {
+				_graphEditor.OnDisable();
+				_graphEditor = null;
+			}
 		}
 
 		void OnGUI() {
@@ -947,6 +868,8 @@ namespace MaxyGames.UNode.Editors {
 					graphEditor.DrawMainTab(this);
 				}
 			}
+			//One-line ECS compile status when an ECS graph is open.
+			UpdateEcsStatusLabel();
 		}
 
 		private void Update() {
@@ -958,8 +881,10 @@ namespace MaxyGames.UNode.Editors {
 				int nowSecond = System.DateTime.Now.Second;
 				//if(nowSecond % 2 != 0 && nowSecond != errorRefreshTime)
 				if(nowSecond != cached.errorRefreshTime) {
-					CheckErrors();
-					cached.errorRefreshTime = nowSecond;
+					if(window == this || openWindows.Count <= 1) {
+						CheckErrors();
+						cached.errorRefreshTime = nowSecond;
+					}
 					//Repaint();
 				}
 			}
@@ -1040,17 +965,140 @@ namespace MaxyGames.UNode.Editors {
 					//_isCompiling = false;
 					//_useDebug = GraphDebug.useDebug;
 					SaveEditorData();
+					if(state == PlayModeStateChange.ExitingEditMode) {
+						SaveAllOpenGraphs();
+					}
 					break;
 			}
 		}
 
 
+		static EditorWindowDatabase LoadWindowDatabase() {
+			return uNodeEditorUtility.LoadEditorDataOnDatabase<EditorWindowDatabase>(WINDOW_DATABASE_KEY) ?? new EditorWindowDatabase();
+		}
+
+		static void SaveWindowDatabase(EditorWindowDatabase database) {
+			uNodeEditorUtility.SaveEditorDataOnDatabase(database, WINDOW_DATABASE_KEY);
+		}
+
 		public void SaveEditorData() {
-			uNodeEditorUtility.SaveEditorDataOnDatabase(tabList, "GraphEditorData");
+			if(m_windowId <= 0 || tabList == null) {
+				return;
+			}
+			tabList.windowPosition = this.position;
+			uNodeEditorUtility.SaveEditorDataOnDatabase(tabList, EDITOR_DATA_KEY + "_" + m_windowId);
 		}
 
 		void LoadEditorData() {
-			tabList = uNodeEditorUtility.LoadEditorDataOnDatabase<EditorTabDatas>("GraphEditorData") ?? new EditorTabDatas();
+			bool migrateLegacy = false;
+			if(m_windowId <= 0) {
+				var database = LoadWindowDatabase();
+				migrateLegacy = !database.legacyDataMigrated;
+				database.legacyDataMigrated = true;
+				if(!migrateLegacy && database.lastClosedWindowId > 0) {
+					bool inUse = false;
+					foreach(var w in _openWindows) {
+						if(w != null && w != this && w.m_windowId == database.lastClosedWindowId) {
+							inUse = true;
+							break;
+						}
+					}
+					if(!inUse) {
+						m_windowId = database.lastClosedWindowId;
+						database.lastClosedWindowId = 0;
+					}
+				}
+				if(m_windowId <= 0) {
+					m_windowId = database.nextWindowId++;
+				}
+				SaveWindowDatabase(database);
+			}
+			var key = migrateLegacy ? EDITOR_DATA_KEY : EDITOR_DATA_KEY + "_" + m_windowId;
+			tabList = uNodeEditorUtility.LoadEditorDataOnDatabase<EditorTabDatas>(key) ?? new EditorTabDatas();
+			if(migrateLegacy) {
+				SaveEditorData();
+			}
+			if(tabList != null && tabList.windowPosition.width > 0 && tabList.windowPosition.height > 0) {
+				var restored = tabList.windowPosition;
+				EditorApplication.delayCall += () => {
+					if(this != null) {
+						this.position = restored;
+					}
+				};
+			}
+		}
+
+		int GetWindowIndex() {
+			int index = 0;
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
+				index++;
+				if(w == this)
+					return index;
+			}
+			return 1;
+		}
+
+		void UpdateWindowTitle() {
+			string title = "uNode Editor";
+			if(selectedTab != null && selectedTab != mainTab) {
+				var displayName = selectedTab.displayName;
+				if(!string.IsNullOrEmpty(displayName)) {
+					title = displayName + " - uNode Editor";
+				}
+			}
+			if(openWindows.Count > 1) {
+				title = "[" + GetWindowIndex() + "] " + title;
+			}
+			if(titleContent == null || titleContent.text != title) {
+				titleContent = new GUIContent(title);
+			}
+			SetNativeWindowTitle(title);
+		}
+
+		/// <summary>
+		/// Unity only copies titleContent to the native window title for some window layouts, and not for floating windows while they are unfocused.
+		/// Set the ContainerWindow title directly so every window shows the right index right away.
+		/// </summary>
+		void SetNativeWindowTitle(string title) {
+			try {
+				var parentField = typeof(EditorWindow).GetField("m_Parent", BindingFlags.Instance | BindingFlags.NonPublic);
+				var parent = parentField != null ? parentField.GetValue(this) : null;
+				if(parent == null)
+					return;
+				var windowProp = parent.GetType().GetProperty("window", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+				var containerWindow = windowProp != null ? windowProp.GetValue(parent) : null;
+				if(containerWindow == null)
+					return;
+				var titleProp = containerWindow.GetType().GetProperty("title", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+				if(titleProp == null || !titleProp.CanWrite)
+					return;
+				if(!string.Equals(titleProp.GetValue(containerWindow) as string, title)) {
+					titleProp.SetValue(containerWindow, title);
+				}
+			}
+			catch {
+				// Keep the titleContent update when the Unity internals differ.
+			}
+		}
+
+		internal static void UpdateAllWindowTitles() {
+			foreach(var w in openWindows) {
+				if(w != null) {
+					w.UpdateWindowTitle();
+					w.Repaint();
+				}
+			}
+		}
+
+		static void SetupWindow(uNodeEditor w) {
+			w.minSize = new Vector2(300, 250);
+			w.autoRepaintOnSceneChange = false;
+			w.wantsMouseMove = true;
+			if(w.titleContent == null || string.IsNullOrEmpty(w.titleContent.text)) {
+				w.titleContent = new GUIContent("uNode Editor");
+			}
 		}
 
 		/// <summary>
@@ -1059,40 +1107,95 @@ namespace MaxyGames.UNode.Editors {
 		[MenuItem("Tools/uNode/uNode Editor", false, 0)]
 		public static void ShowWindow() {
 			window = (uNodeEditor)GetWindow(typeof(uNodeEditor), false);
-			window.minSize = new Vector2(300, 250);
-			window.autoRepaintOnSceneChange = false;
-			window.wantsMouseMove = true;
-			window.titleContent = new GUIContent("uNode Editor"/*, Resources.Load<Texture2D>("uNODE_Logo")*/);
+			SetupWindow(window);
 			window.Show();
+			window.Focus();
+			window.UpdateWindowTitle();
 		}
 
+		[MenuItem("Tools/uNode/uNode Editor (New Window)", false, 1)]
+		static void MenuShowNewWindow() {
+			ShowNewWindow();
+		}
+
+		/// <summary>
+		/// Create and show a new independent uNode editor window.
+		/// </summary>
+		public static uNodeEditor ShowNewWindow() {
+			var existing = window;
+			var newWindow = CreateInstance<uNodeEditor>();
+			SetupWindow(newWindow);
+			if(existing != null) {
+				var position = existing.position;
+				newWindow.position = new Rect(position.x + 40, position.y + 40, position.width, position.height);
+			}
+			newWindow.Show();
+			window = newWindow;
+			newWindow.Focus();
+			UpdateAllWindowTitles();
+			return newWindow;
+		}
+
+
+		/// <summary>
+		/// Move a tab from one window to another.
+		/// </summary>
+		public static void MoveTab(TabData tab, uNodeEditor from, uNodeEditor to) {
+			if(tab == null || from == null || to == null || from == to)
+				return;
+			if(!from.tabDatas.Contains(tab))
+				return;
+			from.tabDatas.Remove(tab);
+			if(!to.tabDatas.Contains(tab))
+				to.tabDatas.Add(tab);
+			var nextTab = from.selectedTab;
+			if(nextTab == tab)
+				nextTab = null;
+			from.ChangeEditorTab(nextTab);
+			to.ChangeEditorTab(tab);
+			from.SaveEditorData();
+			to.SaveEditorData();
+			from.Refresh(true);
+			to.Refresh(true);
+		}
+
+
 		public static void ForceRepaint() {
-			if(window != null) {
-				window.Repaint();
+			if(openWindows.Count > 0) {
 				GUIChanged();
 			}
 		}
 
 		public static void GUIChanged(object obj, UIChangeType changeType) {
-			if(window != null && window.graphEditor != null) {
-				window.graphEditor.GUIChanged(obj, changeType);
+			foreach(var w in openWindows) {
+				if(w == null || w.graphEditor == null)
+					continue;
+				try {
+					w.graphEditor.GUIChanged(obj, changeType);
+				}
+				catch(Exception ex) {
+					Debug.LogException(ex);
+				}
 			}
 			GUIChanged();
 		}
 
 		public static void GUIChanged() {
-			if(window != null) {
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
 				try {
-					EditorUtility.SetDirty(window);
-					if(window.selectedTab != null && window.selectedTab.owner != null) {
-						EditorUtility.SetDirty(window.selectedTab.owner);
+					EditorUtility.SetDirty(w);
+					if(w.selectedTab != null && w.selectedTab.owner != null) {
+						EditorUtility.SetDirty(w.selectedTab.owner);
 					}
+					w.Repaint();
 				}
-				catch {
-					if(window.selectedTab != null) {
-						window.selectedTab.owner = null;
+				catch(Exception ex) {
+					if(w.selectedTab != null) {
+						w.selectedTab.owner = null;
 					}
-					throw;
+					Debug.LogException(ex);
 				}
 			}
 			if(onChanged != null) {
@@ -1113,6 +1216,7 @@ namespace MaxyGames.UNode.Editors {
 			bool needRefresh = data == null || selectedTab != data || selectedTab.selectedGraphData.currentCanvas != data.selectedGraphData.currentCanvas;
 			selectedTab = data;
 			OnMainTargetChange();
+			UpdateWindowTitle();
 			if(needRefresh) {
 				Refresh();
 			}
@@ -1149,6 +1253,9 @@ namespace MaxyGames.UNode.Editors {
 			}
 			
 			if(!uNodePreference.GetPreference().inspectorIntegration)
+				return;
+			//Only the focused window may change the shared inspector selection.
+			if(window != null && window != this)
 				return;
 			if(HasOpenInstances<GraphInspectorWindow>() && GraphInspectorWindow.window?.hasFocus == true) {
 				if(inspectorWrapper != null && Selection.activeObject == inspectorWrapper) {
@@ -1214,23 +1321,198 @@ namespace MaxyGames.UNode.Editors {
 		/// Refresh uNode Editor
 		/// </summary>
 		public void Refresh(bool fullRefresh) {
+			RefreshInternal(fullRefresh);
+			SyncOtherWindowsShowingSameGraph(fullRefresh);
+		}
+
+		/// <summary>
+		/// Refresh this window only, without notifying the other windows.
+		/// </summary>
+		internal void RefreshInternal(bool fullRefresh) {
+			if(graphEditor == null)
+				return;
 			graphEditor.window = this;
-			graphData.Refresh();
+			graphData?.Refresh();
 			graphEditor.ReloadView(fullRefresh);
 			graphEditor.CanvasChanged();
+			UpdateWindowTitle();
 			GUIChanged();
 		}
 
-		public static void RefreshEditor(bool fullRefresh) {
-			if(window != null) {
-				window.Refresh(fullRefresh);
+		/// <summary>
+		/// When one window reloads its view because the graph was edited, reload the views of every
+		/// other window that is showing the same graph so both windows stay in sync.
+		/// </summary>
+		[NonSerialized]
+		bool _pendingSyncOtherWindows;
+		[NonSerialized]
+		bool _pendingSyncFullRefresh;
+
+		internal void SyncOtherWindowsShowingSameGraph(bool fullRefresh) {
+			if(_isSyncingRefreshWindows || openWindows.Count <= 1)
+				return;
+			if(_pendingSyncOtherWindows) {
+				_pendingSyncFullRefresh |= fullRefresh;
+				return;
+			}
+			_pendingSyncOtherWindows = true;
+			_pendingSyncFullRefresh = fullRefresh;
+			var windowId = GetHashCode();
+			uNodeThreadUtility.ExecuteOnce(() => {
+				_pendingSyncOtherWindows = false;
+				var isFullReload = _pendingSyncFullRefresh;
+				_pendingSyncFullRefresh = false;
+				SyncOtherWindowsShowingSameGraphInternal(isFullReload);
+			}, "UNODE_SYNC_OTHER_WINDOWS:" + windowId);
+		}
+
+		void SyncOtherWindowsShowingSameGraphInternal(bool fullRefresh) {
+			if(_isSyncingRefreshWindows || openWindows.Count <= 1)
+				return;
+			var owner = graphData?.RootOwner ?? graphData?.owner;
+			if(owner == null)
+				return;
+			_isSyncingRefreshWindows = true;
+			try {
+				foreach(var w in openWindows) {
+					if(w == null || w == this || w.graphEditor == null)
+						continue;
+					if(!w.IsShowingOwnerCurrently(owner))
+						continue;
+					//Only reload other windows that are displaying the same canvas.
+					if(!ReferenceEquals(w.graphEditor.graphData?.currentCanvas, graphData?.currentCanvas))
+						continue;
+					try {
+						w.graphEditor.window = w;
+						w.graphEditor.ReloadView(fullRefresh);
+						w.graphEditor.CanvasChanged();
+						w.UpdateWindowTitle();
+						w.Repaint();
+					}
+					catch(Exception ex) {
+						Debug.LogException(ex);
+					}
+				}
+			}
+			finally {
+				_isSyncingRefreshWindows = false;
 			}
 		}
 
+		[NonSerialized]
+		static bool _isSyncingRefreshWindows;
+
+		public static void RefreshEditor(bool fullRefresh) {
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
+				try {
+					w.RefreshInternal(fullRefresh);
+				}
+				catch(Exception ex) {
+					Debug.LogException(ex);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Refresh every window that shows the given graph owner.
+		/// </summary>
+		public static void RefreshEditorsFor(UnityEngine.Object owner) {
+			if(owner == null) {
+				RefreshEditor(false);
+				return;
+			}
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
+				try {
+					if(w.IsShowingOwner(owner)) {
+						w.RefreshInternal(false);
+					}
+					else {
+						w.Repaint();
+					}
+				}
+				catch(Exception ex) {
+					Debug.LogException(ex);
+				}
+			}
+		}
+
+		static bool IsOwner(GraphEditorData data, UnityEngine.Object owner) {
+			return data != null && (data.owner == owner || data.RootOwner == owner || Equals(data.graph, owner));
+		}
+
+		bool IsShowingOwner(UnityEngine.Object owner) {
+			if(owner == null)
+				return false;
+			foreach(var tab in tabDatas) {
+				if(tab == null)
+					continue;
+				if(tab.owner == owner)
+					return true;
+				if(tab.graphDatas == null)
+					continue;
+				foreach(var d in tab.graphDatas) {
+					if(IsOwner(d, owner))
+						return true;
+				}
+			}
+			return IsOwner(selectedTab?.selectedGraphData, owner);
+		}
+
+		/// <summary>
+		/// True when this window's currently selected tab shows the given graph owner.
+		/// </summary>
+		bool IsShowingOwnerCurrently(UnityEngine.Object owner) {
+			if(owner == null)
+				return false;
+			var tab = selectedTab;
+			if(tab == null || tab == mainTab)
+				return false;
+			if(tab.owner == owner)
+				return true;
+			return IsOwner(tab.selectedGraphData, owner);
+		}
+
+		/// <summary>
+		/// Update the graph panel position in every open window.
+		/// </summary>
+		public static void UpdatePanelPositionAllWindows() {
+			foreach(var w in openWindows) {
+				if(w != null && w.graphEditor is UIElementGraph uGraph) {
+					uGraph.UpdateGraphPanelPosition();
+				}
+			}
+		}
+
+		/// <summary>
+		/// Dispose and recreate the graph editor in every open window. Used after theme changes.
+		/// </summary>
+		public static void ReloadThemeAllWindows() {
+			foreach(var w in openWindows) {
+				if(w == null)
+					continue;
+				w.ReloadGraphEditor();
+			}
+		}
+
+		internal void ReloadGraphEditor() {
+			if(_graphEditor != null) {
+				_graphEditor.window = this;
+				_graphEditor.OnDisable();
+			}
+			_graphEditor = uNodePreference.CreateGraphEditor();
+			_graphEditor.window = this;
+			_graphEditor.OnEnable();
+			Refresh();
+		}
+
 		internal void UndoRedoPerformed() {
-			graphEditor.UndoRedoPerformed();
+			graphEditor?.UndoRedoPerformed();
 			uNodeThreadUtility.ExecuteAfter(1, () => {
-				Refresh(true);
+				RefreshInternal(true);
 			});
 			EditorReflectionUtility.UpdateRuntimeTypes();
 		}
@@ -1239,10 +1521,16 @@ namespace MaxyGames.UNode.Editors {
 			graphEditor.MoveCanvas(graphData.position);
 		}
 
+		private static List<UnityEngine.Object> cachedLastOpenedGraphs;
+
 		public static List<UnityEngine.Object> FindLastOpenedGraphs() {
+			if(cachedLastOpenedGraphs != null) {
+				return cachedLastOpenedGraphs;
+			}
 			List<UnityEngine.Object> lastOpenedObjects = new List<UnityEngine.Object>();
 			if(SavedData.lastOpenedFile == null) {
-				return lastOpenedObjects;
+				cachedLastOpenedGraphs = lastOpenedObjects;
+				return cachedLastOpenedGraphs;
 			}
 			for(int i = 0; i < SavedData.lastOpenedFile.Count; i++) {
 				string path = SavedData.lastOpenedFile[i];
@@ -1264,11 +1552,13 @@ namespace MaxyGames.UNode.Editors {
 					break;
 				}
 			}
-			return lastOpenedObjects;
+			cachedLastOpenedGraphs = lastOpenedObjects;
+			return cachedLastOpenedGraphs;
 		}
 
 		public static void ClearLastOpenedGraphs() {
 			SavedData.lastOpenedFile = null;
+			cachedLastOpenedGraphs = null;
 			SaveOptions();
 		}
 
@@ -1309,6 +1599,9 @@ namespace MaxyGames.UNode.Editors {
 						//}
 					}
 				}
+				if(graphData.graph != null) {
+					count += CompileErrorUtility.GetErrorCount(graphData.graph);
+				}
 				return count;
 			}
 			return 0;
@@ -1336,7 +1629,6 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			if(element is NodeObject node) {
-				ShowWindow();
 				UGraphElement canvas = node;
 				if(node.node is INodeWithCustomCanvas) {
 					canvas = (node.node as INodeWithCustomCanvas).ParentCanvas;
@@ -1344,15 +1636,11 @@ namespace MaxyGames.UNode.Editors {
 				else if(node.node is ISuperNode) {
 					canvas = node.parent;
 				}
-				Open(node.graphContainer, canvas);
-				window.Refresh();
-				//window.graphEditor.MoveCanvas(window.editorData.GetPosition(node));
-				window.graphEditor.Highlight(node);
+				var target = Open(node.graphContainer, canvas);
+				target?.graphEditor?.Highlight(node);
 			}
 			else {
-				ShowWindow();
 				Open(element.graphContainer, element);
-				window.Refresh();
 			}
 		}
 
@@ -1604,16 +1892,116 @@ namespace MaxyGames.UNode.Editors {
 			return null;
 		}
 
+		static uNodeEditor FocusWindow(uNodeEditor w) {
+			window = w;
+			if(!w.hasFocus) {
+				w.Focus();
+			}
+			return w;
+		}
+
+		static bool IsWindowLocked(uNodeEditor w) {
+			return w != null && w.selectedTab != null && w.selectedTab.locked;
+		}
+
+
+
+
+		/// <summary>
+		/// True when the user holds Shift while triggering Open, requesting a new window.
+		/// </summary>
+		static bool RequestNewWindow() {
+			return Event.current != null && (Event.current.modifiers & EventModifiers.Shift) != 0;
+		}
+
+		static uNodeEditor PrepareTargetWindow(UnityEngine.Object owner, uNodeEditor targetWindow, bool forceNewWindow, out TabData cachedGraph) {
+			cachedGraph = null;
+			if(forceNewWindow) {
+				return ShowNewWindow();
+			}
+			var target = targetWindow != null ? targetWindow : EditorWindow.focusedWindow as uNodeEditor;
+			if(target == null) {
+				target = window;
+			}
+			if(target == null) {
+				ShowWindow();
+				target = window;
+			}
+			//A locked window must not be switched away: pick an unlocked window or open a new one.
+			if(IsWindowLocked(target) && target.FindCachedGraph(owner) == null) {
+				var unlocked = openWindows.FirstOrDefault(w => w != null && w != target && !IsWindowLocked(w));
+				if(unlocked != null) {
+					target = unlocked;
+				}
+				else {
+					return ShowNewWindow();
+				}
+			}
+			var cached = target.FindCachedGraph(owner);
+			if(cached != null) {
+				cachedGraph = cached;
+				return FocusWindow(target);
+			}
+			//If the graph is already open in another window, focus that window instead of duplicating it.
+			foreach(var w in openWindows) {
+				if(w == null || w == target)
+					continue;
+				var otherCached = w.FindCachedGraph(owner);
+				if(otherCached != null) {
+					cachedGraph = otherCached;
+					return FocusWindow(w);
+				}
+			}
+			return FocusWindow(target);
+		}
+
+		static uNodeEditor ShowGraphData(uNodeEditor target, TabData tab, GraphEditorData data, UGraphElement canvas = null, BaseReference selection = null) {
+			target.selectedTab = tab;
+			target.selectedTab.selectedGraphData = data;
+			if(canvas != null) {
+				target.selectedTab.selectedGraphData.currentCanvas = canvas;
+			}
+			RecordRecentGraph(tab.owner ?? data.owner);
+			target.ChangeEditorSelection(selection);
+			target.Refresh();
+			target.UpdatePosition();
+			return target;
+		}
+
+		static void RecordRecentGraph(UnityEngine.Object owner) {
+			if(owner == null)
+				return;
+			string path = AssetDatabase.GetAssetPath(owner);
+			if(string.IsNullOrEmpty(path))
+				return;
+			var files = SavedData.lastOpenedFile;
+			if(files == null) {
+				files = new List<string>();
+				SavedData.lastOpenedFile = files;
+			}
+			if(files.Count > 0 && files[0] == path)
+				return;
+			files.Remove(path);
+			files.Insert(0, path);
+			if(files.Count > 10) {
+				files.RemoveRange(10, files.Count - 10);
+			}
+			cachedLastOpenedGraphs = null;
+			SaveOptions();
+		}
+
 		public static uNodeEditor Open(IScriptGraph scriptGraph) {
+			return OpenScriptGraph(scriptGraph, null, RequestNewWindow());
+		}
+
+		public static uNodeEditor OpenInNewWindow(IScriptGraph scriptGraph) {
+			return OpenScriptGraph(scriptGraph, null, true);
+		}
+
+		static uNodeEditor OpenScriptGraph(IScriptGraph scriptGraph, uNodeEditor targetWindow, bool newWindow) {
 			if(scriptGraph == null)
 				throw new ArgumentNullException(nameof(scriptGraph));
-			if(window == null) {
-				ShowWindow();
-			}
-			else if(window.hasFocus == false) {
-				window.Focus();
-			}
-			var cachedGraph = FindCachedGraph(scriptGraph as UnityEngine.Object);
+			var target = PrepareTargetWindow(scriptGraph as UnityEngine.Object, targetWindow, newWindow, out var cachedGraph);
 			if(cachedGraph != null) {
 				for(int i = 0; i < cachedGraph.graphDatas.Count; i++) {
 					var d = cachedGraph.graphDatas[i];
@@ -1622,95 +2010,75 @@ namespace MaxyGames.UNode.Editors {
 						i--;
 						continue;
 					}
-					window.selectedTab = cachedGraph;
-					window.selectedTab.selectedGraphData = d;
-					window.ChangeEditorSelection(null);
-					window.Refresh();
-					window.UpdatePosition();
-					return window;
+					return ShowGraphData(target, cachedGraph, d);
 				}
 				var ED = new GraphEditorData();
 				cachedGraph.graphDatas.Add(ED);
-				cachedGraph.selectedGraphData = ED;
-				window.selectedTab = cachedGraph;
-				window.ChangeEditorSelection(null);
-				window.Refresh();
-				window.UpdatePosition();
-				return window;
+				return ShowGraphData(target, cachedGraph, ED);
 			}
 			var tabData = new TabData(scriptGraph as UnityEngine.Object);
-			window.tabDatas.Add(tabData);
-			window.selectedTab = tabData;
-			window.ChangeEditorSelection(null);
-			window.Refresh();
-			window.UpdatePosition();
-			return window;
+			target.tabDatas.Add(tabData);
+			return ShowGraphData(target, tabData, tabData.selectedGraphData);
 		}
 
 		public static uNodeEditor Open(IScriptGraphType scriptGraphType) {
+			return OpenScriptGraphType(scriptGraphType, null, RequestNewWindow());
+		}
+
+		public static uNodeEditor OpenInNewWindow(IScriptGraphType scriptGraphType) {
+			return OpenScriptGraphType(scriptGraphType, null, true);
+		}
+
+		static uNodeEditor OpenScriptGraphType(IScriptGraphType scriptGraphType, uNodeEditor targetWindow, bool newWindow) {
 			if(scriptGraphType == null)
 				throw new ArgumentNullException(nameof(scriptGraphType));
-			if(window == null) {
-				ShowWindow();
-			}
-			else if(window.hasFocus == false) {
-				window.Focus();
-			}
 			var owner = scriptGraphType.ScriptTypeData.scriptGraphReference;
-			var cachedGraph = FindCachedGraph(owner);
+			var target = PrepareTargetWindow(owner, targetWindow, newWindow, out var cachedGraph);
 			if(cachedGraph != null) {
 				for(int i = 0; i < cachedGraph.graphDatas.Count; i++) {
 					var d = cachedGraph.graphDatas[i];
-					if(object.ReferenceEquals(d.owner, scriptGraphType)) {
-						if(d.owner == null) {
-							cachedGraph.graphDatas.RemoveAt(i);
-							i--;
-							continue;
-						}
-						window.selectedTab = cachedGraph;
-						window.selectedTab.selectedGraphData = d;
-						//if(canvas != null) {
-						//	window.selectedTab.selectedGraphData.currentCanvas = canvas;
-						//}
-						window.ChangeEditorSelection(null);
-						window.Refresh();
-						window.UpdatePosition();
-						return window;
+					if(!object.ReferenceEquals(d.owner, scriptGraphType))
+						continue;
+					if(d.owner == null) {
+						cachedGraph.graphDatas.RemoveAt(i);
+						i--;
+						continue;
 					}
+					return ShowGraphData(target, cachedGraph, d);
 				}
 				var ED = new GraphEditorData(scriptGraphType as UnityEngine.Object);
 				cachedGraph.graphDatas.Add(ED);
-				cachedGraph.selectedGraphData = ED;
-				window.selectedTab = cachedGraph;
-				//if(canvas != null) {
-				//	window.selectedTab.selectedGraphData.currentCanvas = canvas;
-				//}
-				window.ChangeEditorSelection(null);
-				window.Refresh();
-				window.UpdatePosition();
-				return window;
+				return ShowGraphData(target, cachedGraph, ED);
 			}
 			var tabData = new TabData(owner);
-			window.tabDatas.Add(tabData);
-			window.selectedTab = tabData;
-			//if(canvas != null) {
-			//	window.selectedTab.selectedGraphData.currentCanvas = canvas;
-			//}
-			window.ChangeEditorSelection(null);
-			window.Refresh();
-			window.UpdatePosition();
-			return window;
+			target.tabDatas.Add(tabData);
+			return ShowGraphData(target, tabData, tabData.selectedGraphData);
 		}
 
 		public static uNodeEditor Open(IGraph graph, UGraphElement canvas = null) {
+			return OpenGraph(graph, canvas, null, RequestNewWindow());
+		}
+
+		public static uNodeEditor OpenInNewWindow(IGraph graph, UGraphElement canvas = null) {
+			return OpenGraph(graph, canvas, null, true);
+		}
+
+		public static uNodeEditor OpenInNewWindow(UnityEngine.Object owner) {
+			if(owner is IScriptGraph scriptGraph) {
+				return OpenInNewWindow(scriptGraph);
+			}
+			if(owner is IScriptGraphType scriptGraphType) {
+				return OpenInNewWindow(scriptGraphType);
+			}
+			if(owner is IGraph graph) {
+				return OpenInNewWindow(graph);
+			}
+			throw new ArgumentException("Cannot open this object in a new graph window: " + owner);
+		}
+
+		static uNodeEditor OpenGraph(IGraph graph, UGraphElement canvas, uNodeEditor targetWindow, bool newWindow) {
 			if(graph == null)
 				throw new ArgumentNullException(nameof(graph));
-			if(window == null) {
-				ShowWindow();
-			}
-			else if(window.hasFocus == false) {
-				window.Focus();
-			}
 			if(canvas != null) {
 				if(canvas.graphContainer != null && canvas.graphContainer != graph)
 					throw new Exception("Invalid canvas");
@@ -1737,13 +2105,6 @@ namespace MaxyGames.UNode.Editors {
 				//	throw new Exception("Invalid canvas");
 				//}
 			}
-			//if(graph == null) {
-			//	ChangeMainTarget(target);
-			//	window.selectedGraph = window.mainGraph;
-			//	//window.selectedGraph.graph = graph;
-			//	window.ChangeEditorSelection(window.editorData.graph);
-			//	return;
-			//}
 			var owner = graph as UnityEngine.Object;
 			if(uNodeEditorUtility.IsPrefabInstance(owner)) {
 				throw new Exception("Cannot edit graph when the graph is PrefabInstance, edit original graph instead.");
@@ -1755,64 +2116,46 @@ namespace MaxyGames.UNode.Editors {
 			if(canvas != null) {
 				selection = BaseReference.FromValue(canvas);
 			}
-			var cachedGraph = FindCachedGraph(owner);
+			var target = PrepareTargetWindow(owner, targetWindow, newWindow, out var cachedGraph);
 			if(cachedGraph != null) {
 				for(int i = 0; i < cachedGraph.graphDatas.Count; i++) {
 					var d = cachedGraph.graphDatas[i];
-					if(d.graph == graph) {
-						if(d.owner == null) {
-							cachedGraph.graphDatas.RemoveAt(i);
-							i--;
-							continue;
-						}
-						window.selectedTab = cachedGraph;
-						window.selectedTab.selectedGraphData = d;
-						if(canvas != null) {
-							window.selectedTab.selectedGraphData.currentCanvas = canvas;
-						}
-						window.ChangeEditorSelection(selection);
-						window.Refresh();
-						window.UpdatePosition();
-						return window;
+					if(d.graph != graph)
+						continue;
+					if(d.owner == null) {
+						cachedGraph.graphDatas.RemoveAt(i);
+						i--;
+						continue;
 					}
+					return ShowGraphData(target, cachedGraph, d, canvas, selection);
 				}
 				var ED = new GraphEditorData(graph as UnityEngine.Object);
 				cachedGraph.graphDatas.Add(ED);
-				cachedGraph.selectedGraphData = ED;
-				window.selectedTab = cachedGraph;
-				if(canvas != null) {
-					window.selectedTab.selectedGraphData.currentCanvas = canvas;
-				}
-				window.ChangeEditorSelection(selection);
-				window.Refresh();
-				window.UpdatePosition();
-				return window;
+				return ShowGraphData(target, cachedGraph, ED, canvas, selection);
 			}
 			var tabData = new TabData(owner);
-			window.tabDatas.Add(tabData);
-			window.selectedTab = tabData;
-			if(canvas != null) {
-				window.selectedTab.selectedGraphData.currentCanvas = canvas;
-			}
-			window.ChangeEditorSelection(selection);
-			window.Refresh();
-			window.UpdatePosition();
-			return window;
+			target.tabDatas.Add(tabData);
+			return ShowGraphData(target, tabData, tabData.selectedGraphData, canvas, selection);
 		}
 
-		public static void OpenFilePanel() {
+		public static void OpenFilePanel(bool openInNewWindow = false, uNodeEditor targetWindow = null) {
 			var path = EditorUtility.OpenFilePanel("Open graph", "", "asset");
 			if(string.IsNullOrEmpty(path) == false && File.Exists(path) && path.StartsWith(Application.dataPath)) {
 				path = path.Remove(0, Application.dataPath.Length - "Assets".Length);
 				var obj = AssetDatabase.LoadMainAssetAtPath(path);
-				if(obj is IScriptGraph) {
-					Open(obj as IScriptGraph);
-				}
-				else if(obj is IScriptGraphType) {
-					Open(obj as IScriptGraphType);
-				}
-				else if(obj is IGraph) {
-					Open(obj as IGraph);
+				if(obj is IScriptGraph || obj is IScriptGraphType || obj is IGraph) {
+					if(openInNewWindow) {
+						OpenInNewWindow(obj);
+					}
+					else if(obj is IScriptGraph scriptGraph) {
+						OpenScriptGraph(scriptGraph, targetWindow, false);
+					}
+					else if(obj is IScriptGraphType scriptGraphType) {
+						OpenScriptGraphType(scriptGraphType, targetWindow, false);
+					}
+					else {
+						OpenGraph(obj as IGraph, null, targetWindow, false);
+					}
 				}
 				else {
 					uNodeEditorUtility.DisplayErrorMessage("Invalid file");
@@ -1820,8 +2163,8 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
-		static TabData FindCachedGraph(UnityEngine.Object owner) {
-			foreach(var data in window.tabDatas) {
+		TabData FindCachedGraph(UnityEngine.Object owner) {
+			foreach(var data in tabDatas) {
 				if(data == null)
 					continue;
 				if(data.owner == owner) {
@@ -1967,4 +2310,5 @@ namespace MaxyGames.UNode.Editors {
 		}
 		#endregion
 	}
+
 }

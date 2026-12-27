@@ -1,0 +1,458 @@
+#main-tab {
+    flex-grow: 1;
+    padding: 24px 28px;
+    background-color: #1b1b1b;
+}
+
+#main-tab-scroll {
+    flex-grow: 1;
+}
+
+.main-tab-scroll-content {
+    flex-grow: 1;
+}
+
+.main-tab-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+
+.main-tab-title-block {
+    flex-direction: column;
+    flex-shrink: 1;
+}
+
+.main-tab-title {
+    font-size: 24px;
+    -unity-font-style: bold;
+    color: #f0f0f0;
+    margin-bottom: 2px;
+}
+
+.main-tab-subtitle {
+    font-size: 12px;
+    color: #9a9a9a;
+}
+
+.main-tab-header-actions {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: 12px;
+}
+
+.main-tab-button {
+    height: 28px;
+    min-width: 110px;
+    margin-left: 6px;
+    padding-left: 14px;
+    padding-right: 14px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: #444444;
+    background-color: #333333;
+    color: #e0e0e0;
+    font-size: 12px;
+    -unity-text-align: middle-center;
+}
+
+.main-tab-button:hover {
+    background-color: #3d3d3d;
+    border-color: #555555;
+}
+
+.main-tab-button:active {
+    background-color: #2a2a2a;
+}
+
+.main-tab-button.primary {
+    background-color: #1B56AB;
+    border-color: #1B56AB;
+    color: #ffffff;
+}
+
+.main-tab-button.primary:hover {
+    background-color: #2464c4;
+    border-color: #2464c4;
+}
+
+.main-tab-button.primary:active {
+    background-color: #16458a;
+    border-color: #16458a;
+}
+
+.main-tab-body {
+    flex-direction: row;
+    flex-grow: 1;
+    align-items: stretch;
+}
+
+.main-tab-card {
+    background-color: #242424;
+    border-width: 1px;
+    border-color: #333333;
+    border-radius: 6px;
+}
+
+.main-tab-card-header {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 12px 14px 8px 14px;
+}
+
+.main-tab-card-title {
+    font-size: 14px;
+    -unity-font-style: bold;
+    color: #e8e8e8;
+}
+
+.main-tab-card-subtitle {
+    font-size: 11px;
+    color: #8d8d8d;
+    margin-left: 10px;
+}
+
+.main-tab-card-content {
+    flex-direction: column;
+    flex-shrink: 0;
+    padding: 0 14px 14px 14px;
+}
+
+.main-tab-explorer {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-right: 16px;
+    min-width: 0;
+}
+
+.main-tab-search-row {
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0 14px 0px 14px;
+}
+
+.main-tab-search-container {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+#main-tab-search {
+    flex-grow: 1;
+    min-width: 80px;
+    height: 24px;
+}
+
+.main-tab-search-placeholder {
+    position: absolute;
+    left: 22px;
+    top: 5px;
+    font-size: 11px;
+    color: #8d8d8d;
+}
+
+#main-tab-refresh {
+    height: 24px;
+    margin-left: 6px;
+    flex-shrink: 0;
+}
+
+#main-tab-explorer-list {
+    flex-grow: 1;
+}
+
+.main-tab-explorer-list-content {
+    flex-grow: 1;
+    padding: 4px 6px 10px 6px;
+}
+
+.main-tab-group-header {
+    flex-direction: row;
+    align-items: center;
+    height: 24px;
+    padding-left: 6px;
+    padding-right: 6px;
+    margin-top: 4px;
+    border-radius: 4px;
+}
+
+.main-tab-group-header:hover {
+    background-color: #2f2f2f;
+}
+
+.main-tab-group-arrow {
+    width: 14px;
+    flex-shrink: 0;
+    color: #8d8d8d;
+    font-size: 12px;
+    -unity-text-align: middle-center;
+}
+
+.main-tab-group-name {
+    flex-grow: 1;
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: #cfcfcf;
+}
+
+.main-tab-group-count {
+    font-size: 10px;
+    color: #8d8d8d;
+}
+
+.main-tab-graph-row {
+    flex-direction: row;
+    align-items: center;
+    height: 26px;
+    padding-left: 20px;
+    padding-right: 8px;
+    margin-top: 1px;
+    border-radius: 4px;
+}
+
+.main-tab-graph-row:hover {
+    background-color: #2f2f2f;
+}
+
+.main-tab-graph-row.selected {
+    background-color: #1B56AB;
+}
+
+.main-tab-row-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    margin-right: 6px;
+}
+
+.main-tab-row-name {
+    flex-grow: 1;
+    font-size: 12px;
+    color: #e0e0e0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.main-tab-row-badge {
+    font-size: 9px;
+    color: #9a9a9a;
+    margin-left: 8px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    background-color: rgba(255, 255, 255, 0.06);
+}
+
+.main-tab-graph-row.selected .main-tab-row-name {
+    color: #ffffff;
+}
+
+.main-tab-graph-row.selected .main-tab-row-badge {
+    color: #dbe7fa;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.main-tab-empty {
+    font-size: 12px;
+    color: #8d8d8d;
+    white-space: normal;
+    padding: 24px 16px;
+    -unity-text-align: middle-center;
+}
+
+.main-tab-side {
+    width: 280px;
+    flex-shrink: 0;
+    flex-direction: column;
+}
+
+.main-tab-side .main-tab-card {
+    margin-bottom: 14px;
+    flex-shrink: 0;
+}
+
+.main-tab-selection-object {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 10px;
+    padding: 6px;
+    border-radius: 4px;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.main-tab-selection-icon {
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+
+.main-tab-selection-name {
+    font-size: 12px;
+    -unity-font-style: bold;
+    color: #e8e8e8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.main-tab-hint {
+    font-size: 11px;
+    color: #9a9a9a;
+    white-space: normal;
+    margin-top: 6px;
+}
+
+.main-tab-recent-row {
+    flex-direction: row;
+    align-items: center;
+    height: 24px;
+    padding-left: 4px;
+    padding-right: 4px;
+    border-radius: 4px;
+}
+
+.main-tab-recent-row:hover {
+    background-color: #2f2f2f;
+}
+
+.main-tab-link {
+    margin-top: 8px;
+    align-self: flex-start;
+    border-width: 0;
+    background-color: transparent;
+    color: #6aa0f0;
+    font-size: 11px;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.main-tab-link:hover {
+    color: #8ab7ff;
+}
+
+#main-tab.is-compact {
+    padding: 14px;
+}
+
+#main-tab.is-compact .main-tab-header {
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+#main-tab.is-compact .main-tab-header-actions {
+    margin-left: 0;
+    margin-top: 10px;
+}
+
+#main-tab.is-compact .main-tab-body {
+    flex-direction: column;
+}
+
+#main-tab.is-compact .main-tab-explorer {
+    margin-right: 0;
+    margin-bottom: 12px;
+    min-height: 200px;
+}
+
+#main-tab.is-compact .main-tab-side {
+    width: auto;
+}
+
+/* Light theme */
+.LightTheme #main-tab {
+    background-color: #d4d4d4;
+}
+
+.LightTheme .main-tab-search-placeholder {
+    color: #666666;
+}
+
+.LightTheme .main-tab-title {
+    color: #1a1a1a;
+}
+
+.LightTheme .main-tab-subtitle {
+    color: #555555;
+}
+
+.LightTheme .main-tab-card {
+    background-color: #e8e8e8;
+    border-color: #bdbdbd;
+}
+
+.LightTheme .main-tab-card-title {
+    color: #1a1a1a;
+}
+
+.LightTheme .main-tab-card-subtitle {
+    color: #666666;
+}
+
+.LightTheme .main-tab-button {
+    background-color: #dcdcdc;
+    border-color: #b5b5b5;
+    color: #1a1a1a;
+}
+
+.LightTheme .main-tab-button:hover {
+    background-color: #cfcfcf;
+    border-color: #a0a0a0;
+}
+
+.LightTheme .main-tab-button.primary {
+    background-color: #1B56AB;
+    border-color: #1B56AB;
+    color: #ffffff;
+}
+
+.LightTheme .main-tab-button.primary:hover {
+    background-color: #2464c4;
+    border-color: #2464c4;
+}
+
+.LightTheme .main-tab-group-header:hover,
+.LightTheme .main-tab-graph-row:hover,
+.LightTheme .main-tab-recent-row:hover {
+    background-color: #d2d2d2;
+}
+
+.LightTheme .main-tab-group-name {
+    color: #222222;
+}
+
+.LightTheme .main-tab-row-name {
+    color: #1a1a1a;
+}
+
+.LightTheme .main-tab-row-badge {
+    color: #555555;
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+.LightTheme .main-tab-graph-row.selected .main-tab-row-name {
+    color: #ffffff;
+}
+
+.LightTheme .main-tab-graph-row.selected .main-tab-row-badge {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.LightTheme .main-tab-selection-object {
+    background-color: rgba(0, 0, 0, 0.05);
+}
+
+.LightTheme .main-tab-selection-name {
+    color: #1a1a1a;
+}
+
+.LightTheme .main-tab-hint,
+.LightTheme .main-tab-empty,
+.LightTheme .main-tab-group-arrow,
+.LightTheme .main-tab-group-count {
+    color: #5e5e5e;
+}

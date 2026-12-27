@@ -1,5 +1,15 @@
 # Changelog
 
+## V3.2.13
+- Added new graph debugger window
+- Added ability to search in graph panel
+- Added ability to export graph to template
+- Added ability to create new grpah from template
+- Added ability to open multiple graph editor
+- Improved Editor
+- Improved Graph Loading performance, now loading large graphs much more faster
+- Fixed some bugs
+
 ## v3.2.12
 - Added ability to drag & drop delegate variable to existing c# event node
 - Added ability to copy and paste function between graphs

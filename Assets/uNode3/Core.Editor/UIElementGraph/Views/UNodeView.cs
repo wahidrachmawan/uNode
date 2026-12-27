@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using UnityEditor;
 using UnityEngine;
@@ -17,6 +18,54 @@ namespace MaxyGames.UNode.Editors {
 	}
 
 	public abstract class UNodeView : NodeView, IHighlightableReference {
+		private struct DeferredControl {
+			public ControlView control;
+			public UNodeView view;
+		}
+		private static readonly Queue<DeferredControl> deferredControlQueue = new Queue<DeferredControl>();
+		private static readonly List<DeferredControl> deferredControlBuffer = new List<DeferredControl>();
+		private static bool deferredControlsScheduled;
+
+		internal static void EnqueueDeferredControl(ControlView control, UNodeView view) {
+			deferredControlQueue.Enqueue(new DeferredControl() { control = control, view = view });
+			if(!deferredControlsScheduled) {
+				deferredControlsScheduled = true;
+				uNodeThreadUtility.ExecuteAfter(1, ProcessDeferredControls);
+			}
+		}
+
+		private static void ProcessDeferredControls() {
+			deferredControlsScheduled = false;
+			var watch = Stopwatch.StartNew();
+			deferredControlBuffer.Clear();
+			bool hydratedAny = false;
+			while(deferredControlQueue.Count > 0 && watch.ElapsedMilliseconds < 4) {
+				var item = deferredControlQueue.Dequeue();
+				if(item.control == null)
+					continue;
+				if(item.view != null && item.view.panel != null && !item.view.worldBound.Overlaps(item.view.panel.visualTree.worldBound)) {
+					deferredControlBuffer.Add(item);
+					continue;
+				}
+				item.control.HydrateControl();
+				hydratedAny = true;
+			}
+			for(int i = 0; i < deferredControlBuffer.Count; i++) {
+				deferredControlQueue.Enqueue(deferredControlBuffer[i]);
+			}
+			if(!hydratedAny && deferredControlQueue.Count > 0 && watch.ElapsedMilliseconds < 4) {
+				int count = Math.Min(4, deferredControlQueue.Count);
+				for(int i = 0; i < count; i++) {
+					var item = deferredControlQueue.Dequeue();
+					item.control?.HydrateControl();
+				}
+			}
+			if(deferredControlQueue.Count > 0) {
+				deferredControlsScheduled = true;
+				uNodeThreadUtility.ExecuteAfter(1, ProcessDeferredControls);
+			}
+		}
+
 		public List<PortView> inputPorts = new List<PortView>();
 		public List<PortView> outputPorts = new List<PortView>();
 
@@ -31,6 +80,7 @@ namespace MaxyGames.UNode.Editors {
 		public const string ussClassBorderHasOutputValue = "hasOutputValue";
 		public const string ussClassEntryNode = "entry-node";
 		public const string ussClassDimmedNode = "dimmed-node";
+		public const string ussClassSearchDimmedNode = "search-dimmed-node";
 
 		public const string ussClassAutoHideControl = "autohide";
 
@@ -101,6 +151,9 @@ namespace MaxyGames.UNode.Editors {
 		public bool isBlock => ownerBlock != null;
 		public virtual Orientation flowLayout => owner.graphLayout == GraphLayout.Vertical && !isBlock ? Orientation.Vertical : Orientation.Horizontal;
 
+		[NonSerialized]
+		static bool m_IsSyncingNodeExpanded;
+
 		public override bool expanded {
 			get {
 				return base.expanded;
@@ -109,6 +162,39 @@ namespace MaxyGames.UNode.Editors {
 				nodeObject.nodeExpanded = value;
 				RefreshControl(value);
 				base.expanded = value;
+				NotifyNodeExpandedChanged();
+			}
+		}
+
+		void NotifyNodeExpandedChanged() {
+			if(m_IsSyncingNodeExpanded || nodeObject == null || owner == null || owner.isLoading)
+				return;
+			var graphEditor = owner.graphEditor;
+			if(graphEditor == null || graphEditor.graphData == null)
+				return;
+			var graph = graphEditor.graphData.graphData;
+			if(graph == null)
+				return;
+			var sourceWindow = owner.window;
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w == null || w == sourceWindow)
+					continue;
+				if(w.graphEditor is not UIElementGraph editor || editor.graphView == null)
+					continue;
+				var otherData = editor.graphData;
+				if(otherData == null || !ReferenceEquals(otherData.graphData, graph))
+					continue;
+				if(editor.graphView.nodeViewsPerNode.TryGetValue(nodeObject, out var view) && view != null && view != this) {
+					if(view.expanded != nodeObject.nodeExpanded) {
+						m_IsSyncingNodeExpanded = true;
+						try {
+							view.expanded = nodeObject.nodeExpanded;
+						}
+						finally {
+							m_IsSyncingNodeExpanded = false;
+						}
+					}
+				}
 			}
 		}
 
@@ -401,8 +487,14 @@ namespace MaxyGames.UNode.Editors {
 				else if(portData is ValueInputData valueInput) {
 					if(/*isBlock ||*/ UIElementUtility.Theme.preferredDisplayValue == DisplayValueKind.Inside) {
 						p.EnableInClassList("port-control", true);
-						var control = new ControlView(valueInput.InstantiateControl(true), true);
+						var control = new ControlView(() => valueInput.InstantiateControl(true), true);
 						control.AddToClassList(ussClassAutoHideControl);
+						if(owner != null && owner.isLoading) {
+							EnqueueDeferredControl(control, this);
+						}
+						else {
+							control.HydrateControl();
+						}
 						p.Add(control);
 					}
 					if(portData.portType.IsByRef) {
@@ -525,6 +617,7 @@ namespace MaxyGames.UNode.Editors {
 		public void MarkRepaint() {
 			MarkDirtyRepaint();
 			owner.MarkRepaint(this);
+			SyncValueChangeToOtherWindows();
 		}
 
 		/// <summary>
@@ -715,6 +808,9 @@ namespace MaxyGames.UNode.Editors {
 			#endregion
 		}
 
+		[NonSerialized]
+		static bool m_IsSyncingNodePosition;
+
 		public virtual void Teleport(Rect position) {
 			if(float.IsNaN(layout.width)) {
 				//position.width = 0;
@@ -731,6 +827,59 @@ namespace MaxyGames.UNode.Editors {
 
 			DoTeleport(position);
 			nodeObject.position = position;
+			NotifyNodePositionChanged();
+		}
+
+		/// <summary>
+		/// Apply a position that was already written into the shared graph data, without notifying the other windows again.
+		/// </summary>
+		public virtual void SyncPositionFromSharedData() {
+			if(nodeObject == null)
+				return;
+			DoTeleport(nodeObject.position);
+			MarkDirtyRepaint();
+		}
+
+		/// <summary>
+		/// When the node is moved in this view, move the matching view in every other window that shows the same graph.
+		/// </summary>
+		protected void NotifyNodePositionChanged() {
+			if(m_IsSyncingNodePosition || nodeObject == null || owner == null || owner.isLoading)
+				return;
+			var graphEditor = owner.graphEditor;
+			if(graphEditor == null || graphEditor.graphData == null)
+				return;
+			var graph = graphEditor.graphData.graphData;
+			if(graph == null)
+				return;
+			var sourceWindow = owner.window;
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w == null || w == sourceWindow)
+					continue;
+				if(w.graphEditor is not UIElementGraph editor || editor.graphView == null)
+					continue;
+				var otherData = editor.graphData;
+				if(otherData == null || !ReferenceEquals(otherData.graphData, graph))
+					continue;
+				if(editor.graphView.nodeViewsPerNode.TryGetValue(nodeObject, out var view) && view != null && view != this) {
+					m_IsSyncingNodePosition = true;
+					try {
+						view.SyncPositionFromSharedData();
+					}
+					finally {
+						m_IsSyncingNodePosition = false;
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Refresh the matching node view in every other window that shows the same graph after a value was edited.
+		/// </summary>
+		public void SyncValueChangeToOtherWindows() {
+			if(nodeObject == null || owner == null)
+				return;
+			owner.SyncNodesToOtherWindows(new[] { nodeObject });
 		}
 
 		public override Rect GetPosition() {

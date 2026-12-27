@@ -57,11 +57,13 @@ namespace MaxyGames.UNode.Editors {
 			base.SetPosition(newPos);
 
 			nodeObject.position = newPos;
+			NotifyNodePositionChanged();
 		}
 
 		public override void Teleport(Rect position) {
 			base.SetPosition(position);
 			nodeObject.position = position;
+			NotifyNodePositionChanged();
 		}
 
 		public void UpdatePosition() {

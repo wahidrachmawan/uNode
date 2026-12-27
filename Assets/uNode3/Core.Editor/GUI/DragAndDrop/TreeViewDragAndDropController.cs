@@ -181,10 +181,12 @@ namespace MaxyGames.UNode.Editors.UI {
 	internal class TreeViewUGraphElementDragAndDropController : BaseReorderableDragAndDropController {
 		protected readonly BaseTreeView m_TreeView;
 		protected readonly UGraphElementRef m_RootElement;
+		protected readonly Action m_OnChanged;
 
-		public TreeViewUGraphElementDragAndDropController(BaseTreeView view, UGraphElement rootElement) : base(view) {
+		public TreeViewUGraphElementDragAndDropController(BaseTreeView view, UGraphElement rootElement, Action onChanged = null) : base(view) {
 			m_TreeView = view;
 			m_RootElement = new UGraphElementRef(rootElement);
+			m_OnChanged = onChanged;
 			enableReordering = true;
 		}
 
@@ -268,6 +270,7 @@ namespace MaxyGames.UNode.Editors.UI {
 
 			m_TreeView.viewController.RebuildTree();
 			m_TreeView.RefreshItems();
+			m_OnChanged?.Invoke();
 		}
 	}
 }

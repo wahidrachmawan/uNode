@@ -38,6 +38,7 @@ namespace MaxyGames.UNode.Editors {
 			//	p.OnChanged?.Invoke();
 			//}
 			this.value = value;
+			owner?.SyncValueChangeToOtherWindows();
 			uNodeGUIUtility.GUIChanged(owner.nodeObject, changeType);
 		}
 	}

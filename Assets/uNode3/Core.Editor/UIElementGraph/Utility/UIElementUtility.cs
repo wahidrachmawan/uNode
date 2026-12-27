@@ -313,8 +313,16 @@ namespace MaxyGames.UNode.Editors {
 		/// </summary>
 		/// <param name="visualElement"></param>
 		/// <param name="resourcePath"></param>
+		private static readonly Dictionary<string, StyleSheet> styleSheetCache = new Dictionary<string, StyleSheet>();
+
 		public static void AddStyleSheet(this VisualElement visualElement, string resourcePath) {
-			AddStyleSheet(visualElement, Resources.Load<StyleSheet>(resourcePath));
+			if(string.IsNullOrEmpty(resourcePath))
+				return;
+			if(!styleSheetCache.TryGetValue(resourcePath, out var styleSheet)) {
+				styleSheet = Resources.Load<StyleSheet>(resourcePath);
+				styleSheetCache[resourcePath] = styleSheet;
+			}
+			AddStyleSheet(visualElement, styleSheet);
 		}
 
 		/// <summary>
@@ -725,6 +733,7 @@ namespace MaxyGames.UNode.Editors {
 			public static void PlaceFitNodes(UNodeView node) {
 				if(node == null)
 					return;
+				uNodeEditorUtility.RegisterUndo(node.owner.graphEditor.graphData.owner, "Place fit nodes");
 				AutoHideGraphElement.ResetVisibility(node.owner);
 				graphLayout = node.owner.graphLayout;
 				var flowNodes = Nodes.FindConnectedFlowNodes(node);

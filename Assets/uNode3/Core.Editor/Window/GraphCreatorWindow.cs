@@ -3,6 +3,7 @@ using UnityEditor;
 using System;
 using System.Reflection;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Object = UnityEngine.Object;
 using MaxyGames.UNode.Nodes;
@@ -13,6 +14,18 @@ namespace MaxyGames.UNode.Editors {
 		private Vector2 scrollPos;
 		public Action<Object> onCreate;
 		public bool lockGraphType;
+
+		private string selectedProjectTemplate = string.Empty;
+		private List<GraphTemplateInfo> cachedTemplates;
+		private double lastTemplateRefresh;
+
+		private List<GraphTemplateInfo> GetTemplates() {
+			if(cachedTemplates == null || EditorApplication.timeSinceStartup - lastTemplateRefresh > 2.0) {
+				cachedTemplates = GraphTemplateUtility.FindTemplates();
+				lastTemplateRefresh = EditorApplication.timeSinceStartup;
+			}
+			return cachedTemplates;
+		}
 
 		#region Window
 		private static GraphCreatorWindow window;
@@ -100,10 +113,57 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			graphCreator.OnGUI();
+			var projectTemplates = GetTemplates();
+			var expectedGraphType = graphCreator.templateGraphType;
+			var compatibleTemplates = new List<GraphTemplateInfo>();
+			foreach(var t in projectTemplates) {
+				if(expectedGraphType != null && !GraphTemplateUtility.IsKindCompatible(t.graphKind, expectedGraphType)) {
+					continue;
+				}
+				compatibleTemplates.Add(t);
+			}
+			var projectTemplateOptions = new List<string>() { "None" };
+			int selectedProjectTemplateIndex = 0;
+			bool selectedTemplateFound = string.IsNullOrEmpty(selectedProjectTemplate);
+			for(int i = 0; i < compatibleTemplates.Count; i++) {
+				projectTemplateOptions.Add($"{compatibleTemplates[i].name} ({compatibleTemplates[i].graphKindDisplay})");
+				if(compatibleTemplates[i].path == selectedProjectTemplate) {
+					selectedProjectTemplateIndex = i + 1;
+					selectedTemplateFound = true;
+				}
+			}
+			if(!selectedTemplateFound) {
+				selectedProjectTemplate = string.Empty;
+			}
+			int newProjectTemplateIndex = EditorGUILayout.Popup(new GUIContent("Graph Template", "Use a template exported from an existing graph"), selectedProjectTemplateIndex, projectTemplateOptions.ToArray());
+			if(newProjectTemplateIndex != selectedProjectTemplateIndex) {
+				selectedProjectTemplate = newProjectTemplateIndex <= 0 ? string.Empty : compatibleTemplates[newProjectTemplateIndex - 1].path;
+			}
+			if(!string.IsNullOrEmpty(selectedProjectTemplate)) {
+				var templateInfo = compatibleTemplates.FirstOrDefault(t => t.path == selectedProjectTemplate);
+				string kindLabel = templateInfo != null ? templateInfo.graphKindDisplay : "Unknown";
+				EditorGUILayout.HelpBox($"Creates a copy of template '{Path.GetFileNameWithoutExtension(selectedProjectTemplate)}' ({kindLabel}): its nodes, variables, properties and functions replace the new graph contents.", MessageType.Info);
+			}
+			else if(projectTemplates.Count > 0 && compatibleTemplates.Count == 0) {
+				EditorGUILayout.HelpBox("No graph templates compatible with the selected graph type were found. Use 'Export as Template...' from a graph context menu to create one.", MessageType.None);
+			}
 			EditorGUILayout.EndScrollView();
 			GUILayout.FlexibleSpace();
 			if (GUILayout.Button("Save")) {
 				var obj = graphCreator.CreateAsset();
+				if(!string.IsNullOrEmpty(selectedProjectTemplate)) {
+					bool customTemplateApplied = GraphTemplateUtility.TryApplyTemplate(obj, selectedProjectTemplate);
+					if(customTemplateApplied && obj != null) {
+						obj.name = Path.GetFileNameWithoutExtension(selectedProjectTemplate);
+					}
+					else {
+						uNodeEditorUtility.DisplayErrorMessage("The selected graph template is not compatible with the selected graph type.");
+						if(obj != null) {
+							Object.DestroyImmediate(obj);
+						}
+						return;
+					}
+				}
 				string startPath = "Assets";
 				var guids = Selection.assetGUIDs;
 				foreach(var guid in guids) {
@@ -180,6 +240,10 @@ namespace MaxyGames.UNode.Editors {
 		public abstract string menuName { get; }
 		public virtual int order => 0;
 		public virtual bool IsNativeGraph => false;
+		/// <summary>
+		/// The IGraph type this creator creates. Used to filter compatible graph templates.
+		/// </summary>
+		public virtual Type templateGraphType => null;
 		public abstract void OnGUI();
 		public abstract Object CreateAsset();
 
@@ -632,6 +696,7 @@ namespace MaxyGames.UNode.Editors {
 
 	public class MacroGraphCreator : GraphCreator {
 		public override string menuName => "Macro";
+		public override Type templateGraphType => typeof(MacroGraph);
 
 		protected virtual MacroGraph CreateMacroGraph() {
 			var macroGraph = ScriptableObject.CreateInstance<MacroGraph>();
@@ -651,6 +716,7 @@ namespace MaxyGames.UNode.Editors {
 	}
 
 	public abstract class ClassGraphCreator : GraphCreator {
+		public override Type templateGraphType => typeof(ClassScript);
 		protected virtual ScriptGraph CreateScriptGraph() {
 			var scriptGraph = ScriptableObject.CreateInstance<ScriptGraph>();
 			scriptGraph.Namespace = graphNamespaces;
@@ -763,6 +829,7 @@ namespace MaxyGames.UNode.Editors {
 
 	class EnumScriptCreator : ClassGraphCreator {
 		public override string menuName => "C# Script/Enum";
+		public override Type templateGraphType => typeof(EnumScript);
 
 		string enumName = "";
 		List<EnumScript.Enumerator> enumeratorList = new List<EnumScript.Enumerator>();
@@ -798,6 +865,7 @@ namespace MaxyGames.UNode.Editors {
 
 	class InterfaceScriptCreator : ClassGraphCreator {
 		public override string menuName => "C# Script/Interface";
+		public override Type templateGraphType => typeof(InterfaceScript);
 
 		public InterfaceScriptCreator() {
 		}
@@ -815,6 +883,7 @@ namespace MaxyGames.UNode.Editors {
 
 	class ClassDefinitionCreator : GraphCreator {
 		public override string menuName => "Runtime Graph/Class Definition";
+		public override Type templateGraphType => typeof(ClassDefinition);
 
 		public ClassDefinitionModel model = new ClassComponentModel();
 
@@ -852,6 +921,7 @@ namespace MaxyGames.UNode.Editors {
 
 	class GraphSingletonCreator : GraphCreator {
 		public override string menuName => "Runtime Graph/Singleton";
+		public override Type templateGraphType => typeof(GraphSingleton);
 
 		private GraphSingleton CreateGraph() {
 			return ScriptableObject.CreateInstance<GraphSingleton>();
@@ -877,6 +947,7 @@ namespace MaxyGames.UNode.Editors {
 
 	class GraphInterfaceCreator : GraphCreator {
 		public override string menuName => "Runtime Graph/Graph Interface";
+		public override Type templateGraphType => typeof(GraphInterface);
 
 		private GraphInterface CreateGraph() {
 			return ScriptableObject.CreateInstance<GraphInterface>();

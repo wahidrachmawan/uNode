@@ -91,3 +91,5 @@ crashlytics-build.properties
 
 # Ignore all dot files in root
 /.*
+/Assets/uNode3/sync.ffs_db
+/Assets/uNode3/sync.ffs_db.meta

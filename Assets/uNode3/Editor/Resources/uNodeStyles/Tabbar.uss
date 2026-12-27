@@ -1,7 +1,8 @@
 #tabbar-container{
     border-bottom-width: 3px;
     border-color: #000;
-    background-color: #333333
+    background-color: #333333;
+    flex-shrink: 0;
 }
 
 #pathbar{

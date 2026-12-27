@@ -50,6 +50,7 @@ namespace MaxyGames.UNode.Editors {
 			EditorApplication.update += ShowWelcomeScreen;
 			EditorApplication.quitting += CreateFullBackup;
 			Undo.undoRedoPerformed += UndoRedoPerformed;
+			GraphDebug.Breakpoint.onBreakPointHit += uNodeEditor.OnBreakPointHit;
 			// Setup();
 			uNodeUtility.Init();
 
@@ -211,7 +212,11 @@ namespace MaxyGames.UNode.Editors {
 				uNodeUtility.undoRedoPerformed = false;
 			});
 
-			uNodeEditor.window?.UndoRedoPerformed();
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w != null) {
+					w.UndoRedoPerformed();
+				}
+			}
 			////Ensure to update all types after undo redo
 			//EditorReflectionUtility.UpdateRuntimeTypes();
 			//Update all graph for live edit
@@ -1081,7 +1086,10 @@ namespace MaxyGames.UNode.Editors {
 		static void ShowWelcomeScreen() {
 			#region Startup
 			if(WelcomeWindow.IsShowOnStartup && SessionState.GetBool("unode-welcome", true)) {
-				WelcomeWindow.ShowWindow();
+				if(EditorPrefs.GetString("unode_welcome_version", string.Empty) != About.version) {
+					WelcomeWindow.ShowWindow();
+					EditorPrefs.SetString("unode_welcome_version", About.version);
+				}
 				SessionState.SetBool("unode-welcome", false);
 			}
 			#endregion
@@ -1560,16 +1568,18 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		private static void ChangesPublished(ref ObjectChangeEventStream stream) {
-			if(uNodeEditor.window == null) return;
-			var editor = uNodeEditor.window;
+			var windows = uNodeEditor.openWindows;
+			if(windows.Count == 0) return;
 			for(int i = 0; i < stream.length; ++i) {
 				var type = stream.GetEventType(i);
 				switch(type) {
 					case ObjectChangeKind.ChangeGameObjectStructure:
 					case ObjectChangeKind.DestroyAssetObject:
 					case ObjectChangeKind.DestroyGameObjectHierarchy: {
-						if(editor.selectedTab.owner == null) {
-							editor.Refresh();
+						foreach(var editor in windows) {
+							if(editor != null && editor.selectedTab.owner == null) {
+								editor.Refresh();
+							}
 						}
 						break;
 					}

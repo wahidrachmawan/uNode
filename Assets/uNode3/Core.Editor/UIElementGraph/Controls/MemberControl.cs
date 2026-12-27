@@ -381,6 +381,7 @@ namespace MaxyGames.UNode.Editors.UIControl {
 							uNodeEditorUtility.RegisterUndo(input.node.graphContainer);
 							input.AssignToDefault(member);
 							graphEditor.MarkRepaint(port.node);
+							graphEditor.window?.SyncOtherWindowsShowingSameGraph(false);
 							PopStackedAction();
 							return true;
 						}
@@ -396,6 +397,7 @@ namespace MaxyGames.UNode.Editors.UIControl {
 							uNodeEditorUtility.RegisterUndo(input.node.graphContainer);
 							input.AssignToDefault(member);
 							graphEditor.MarkRepaint(port.node);
+							graphEditor.window?.SyncOtherWindowsShowingSameGraph(false);
 							PopStackedAction();
 							return true;
 						}
@@ -454,7 +456,7 @@ namespace MaxyGames.UNode.Editors.UIControl {
 						}
 					}
 					else if(config.type == typeof(Type)) {
-						var mPos = GraphEditor.openedGraph.GetMousePosition();
+						var mPos = GraphEditor.openedGraph != null ? GraphEditor.openedGraph.GetMousePosition() : Vector2.zero;
 						evt.menu.AppendAction("Change Type", (e) => {
 							TypeBuilderWindow.Show(mPos, config.targetCanvas, new FilterAttribute() { OnlyGetType = true },
 								delegate (MemberData[] types) {

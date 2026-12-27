@@ -36,7 +36,16 @@ namespace MaxyGames.UNode.Editors {
 			this.AddStyleSheet(UIElementUtility.Theme.nodeStyle);
 			try {
 				base.Initialize(owner, node);
-				this.ExecuteAndScheduleAction(DoUpdate, 500);
+				if(owner != null && owner.isLoading) {
+					uNodeThreadUtility.ExecuteAfter(1, () => {
+						if(panel != null) {
+							this.ExecuteAndScheduleAction(DoUpdate, 500);
+						}
+					});
+				}
+				else {
+					this.ExecuteAndScheduleAction(DoUpdate, 500);
+				}
 			}
 			catch(Exception ex) {
 				if(ex is GraphException) {
@@ -125,6 +134,39 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		public override void UpdateUI() {
+			base.UpdateUI();
+			UpdateDebugViewState();
+		}
+
+		void UpdateDebugViewState() {
+			if(debugView == null && primaryInputFlow != null && (Application.isPlaying || GraphDebug.Breakpoint.HasBreakpoint(nodeObject))) {
+				debugView = new VisualElement() {
+					name = "debug-container",
+					pickingMode = PickingMode.Ignore,
+				};
+				this.Add(debugView);
+			}
+			if(debugView != null) {
+				if(!this.IsVisible())
+					return;
+				bool hasBreakpoint = GraphDebug.Breakpoint.HasBreakpoint(nodeObject);
+				if(hasBreakpoint) {
+					debugView.style.width = new StyleLength(StyleKeyword.Null);
+					debugView.style.height = new StyleLength(StyleKeyword.Null);
+					debugView.style.position = Position.Relative;
+					debugView.StretchToParentSize();
+					debugView.visible = true;
+				}
+				else {
+					debugView.style.position = Position.Absolute;
+					debugView.style.width = 0;
+					debugView.style.height = 0;
+					debugView.visible = false;
+				}
+			}
+		}
+
 		/// <summary>
 		/// Called every time when view is reloaded
 		/// </summary>
@@ -147,15 +189,7 @@ namespace MaxyGames.UNode.Editors {
 			Teleport(nodeObject.position);
 
 			#region Debug
-			if(debugView == null && primaryInputFlow != null && (Application.isPlaying || GraphDebug.Breakpoint.HasBreakpoint(nodeObject))) {
-				debugView = new VisualElement() {
-					name = "debug-container"
-				};
-				debugView.pickingMode = PickingMode.Ignore;
-				//titleButtonContainer.Add(debugView);
-				
-				this.Add(debugView);
-			}
+			UpdateDebugViewState();
 			if(Application.isPlaying && primaryInputFlow != null) {
 
 				int lastState = -1;
@@ -252,25 +286,7 @@ namespace MaxyGames.UNode.Editors {
 				}, static () => false);
 			}
 			if(debugView != null) {
-				this.ExecuteAndScheduleAction(() => {
-					if(!this.IsVisible())
-						return;
-					bool hasBreakpoint = GraphDebug.Breakpoint.HasBreakpoint(nodeObject);
-					if(hasBreakpoint) {
-						//debugView.style.backgroundColor = UIElementUtility.Theme.breakpointColor;
-						debugView.style.width = new StyleLength(StyleKeyword.Null);
-						debugView.style.height = new StyleLength(StyleKeyword.Null);
-						debugView.style.position = Position.Relative;
-						debugView.StretchToParentSize();
-						debugView.visible = true;
-					}
-					else {
-						debugView.style.position = Position.Absolute;
-						debugView.style.width = 0;
-						debugView.style.height = 0;
-						debugView.visible = false;
-					}
-				}, 50);
+				this.ExecuteAndScheduleAction(UpdateDebugViewState, 50);
 			}
 			#endregion
 
@@ -531,6 +547,7 @@ namespace MaxyGames.UNode.Editors {
 
 			base.SetPosition(newPos);
 			nodeObject.position = newPos;
+			NotifyNodePositionChanged();
 			//Handle carry nodes
 			if(owner.selection.Count == 1 && owner.selection.Contains(this) && owner.currentEvent != null && isBlock == false) {
 				if((xPos != 0 || yPos != 0)) {
@@ -603,6 +620,27 @@ namespace MaxyGames.UNode.Editors {
 			Add(valueControl);
 			control = valueControl;
 			ToggleLayout(autoLayout);
+		}
+
+		private Func<ValueControl> deferredFactory;
+		private bool deferredAutoLayout;
+
+		public ControlView(Func<ValueControl> factory, bool autoLayout = false) {
+			deferredFactory = factory;
+			deferredAutoLayout = autoLayout;
+			ToggleLayout(autoLayout);
+		}
+
+		public void HydrateControl() {
+			if(deferredFactory == null)
+				return;
+			var valueControl = deferredFactory();
+			deferredFactory = null;
+			if(valueControl != null) {
+				control = valueControl;
+				Add(valueControl);
+				ToggleLayout(deferredAutoLayout);
+			}
 		}
 
 		public void ToggleLayout(bool value) {

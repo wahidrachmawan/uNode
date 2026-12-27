@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -118,6 +118,10 @@ namespace MaxyGames.UNode.Editors {
 			this.AddManipulator(new SelectionDragger());
 			this.AddManipulator(new RectangleSelector());
 			this.AddManipulator(new FreehandSelector());
+			InitializeEmptyStateOverlay();
+			this.schedule.Execute(() => {
+				UpdateEmptyStateOverlay();
+			}).Every(400);
 			this.schedule.Execute(() => {
 				if(m_Data.needRefreshDimStatus && requiredReload == false) {
 					m_Data.needRefreshDimStatus = false;
@@ -134,14 +138,14 @@ namespace MaxyGames.UNode.Editors {
 					try {
 						void FindConnections(UNodeView view) {
 							if(hash.Add(view)) {
+								// Follow every connection (flow and value, input and output) so anything
+								// connected to an entry node is considered used.
 								foreach(var port in view.inputPorts) {
-									if(port.isFlow) continue;
 									foreach(var other in port.GetConnectedNodes()) {
 										FindConnections(other);
 									}
 								}
 								foreach(var port in view.outputPorts) {
-									if(port.isValue) continue;
 									foreach(var other in port.GetConnectedNodes()) {
 										FindConnections(other);
 									}
@@ -170,6 +174,82 @@ namespace MaxyGames.UNode.Editors {
 					}
 				}
 			}).Every(500);
+		}
+
+		private VisualElement emptyStateOverlay;
+
+		private void InitializeEmptyStateOverlay() {
+			if(emptyStateOverlay != null)
+				return;
+			emptyStateOverlay = new VisualElement() {
+				name = "empty-graph-overlay",
+				pickingMode = PickingMode.Ignore,
+			};
+			emptyStateOverlay.StretchToParentSize();
+			emptyStateOverlay.style.alignItems = Align.Center;
+			emptyStateOverlay.style.justifyContent = Justify.Center;
+			emptyStateOverlay.style.display = DisplayStyle.None;
+
+			var panel = new VisualElement() {
+				name = "empty-graph-panel",
+			};
+			panel.style.backgroundColor = new Color(0.13f, 0.13f, 0.13f, 0.95f);
+			panel.style.borderTopLeftRadius = 6;
+			panel.style.borderTopRightRadius = 6;
+			panel.style.borderBottomLeftRadius = 6;
+			panel.style.borderBottomRightRadius = 6;
+			panel.style.paddingTop = 18;
+			panel.style.paddingBottom = 18;
+			panel.style.paddingLeft = 24;
+			panel.style.paddingRight = 24;
+			panel.style.alignItems = Align.Center;
+			panel.style.maxWidth = 380;
+			panel.style.borderTopWidth = 1;
+			panel.style.borderBottomWidth = 1;
+			panel.style.borderLeftWidth = 1;
+			panel.style.borderRightWidth = 1;
+			panel.style.borderTopColor = new Color(1, 1, 1, 0.12f);
+			panel.style.borderBottomColor = new Color(1, 1, 1, 0.12f);
+			panel.style.borderLeftColor = new Color(1, 1, 1, 0.12f);
+			panel.style.borderRightColor = new Color(1, 1, 1, 0.12f);
+
+			var title = new Label("This graph is empty");
+			title.style.fontSize = 16;
+			title.style.unityFontStyleAndWeight = FontStyle.Bold;
+			title.style.marginBottom = 6;
+			panel.Add(title);
+
+			var desc = new Label("Add your first node to get started. Drag from a flow port (▶) to connect the next node.");
+			desc.style.whiteSpace = WhiteSpace.Normal;
+			desc.style.unityTextAlign = TextAnchor.MiddleCenter;
+			desc.style.marginBottom = 12;
+			panel.Add(desc);
+
+			var addButton = new Button(() => {
+				if(graphEditor != null) {
+					graphEditor.ShowNodeMenu(new Vector2(100, 100));
+				}
+			}) {
+				text = "Add Your First Node (Space)",
+			};
+			addButton.style.marginBottom = 6;
+			panel.Add(addButton);
+
+			var hint = new Label("Or right-click anywhere on the canvas to open the node menu.");
+			hint.style.fontSize = 11;
+			hint.style.opacity = 0.7f;
+			hint.style.marginTop = 4;
+			panel.Add(hint);
+
+			emptyStateOverlay.Add(panel);
+			Add(emptyStateOverlay);
+		}
+
+		private void UpdateEmptyStateOverlay() {
+			if(emptyStateOverlay == null)
+				return;
+			bool show = hasInitialize && graphData != null && graphData.CanAddNode && nodeViews.Count == 0 && !isLoading;
+			emptyStateOverlay.style.display = show ? DisplayStyle.Flex : DisplayStyle.None;
 		}
 		#endregion
 
@@ -1009,7 +1089,7 @@ namespace MaxyGames.UNode.Editors {
 						AutoHideGraphElement.RegisterViewToIgnore(selectable as NodeView);
 					}
 				}
-			}, "[GRAPH_ADD_SELECTIONS]");
+			}, "[GRAPH_ADD_SELECTIONS]:" + GetHashCode());
 		}
 
 		public override void RemoveFromSelection(ISelectable selectable) {
@@ -1281,6 +1361,34 @@ namespace MaxyGames.UNode.Editors {
 								UIElementUtility.PlaceFitNodes(view);
 							}, DropdownMenuAction.AlwaysEnabled);
 						}
+					}
+				}
+				#endregion
+
+				#region Align & Distribute
+				if(graphData.selectedCount > 1) {
+					var selectedViews = new List<UNodeView>();
+					foreach(var s in graphData.selecteds) {
+						if(s is NodeObject n && nodeViewsPerNode.TryGetValue(n, out var v) && v != null) {
+							selectedViews.Add(v);
+						}
+					}
+					if(selectedViews.Count > 1) {
+						evt.menu.AppendAction("Place fit nodes (Selected)", (e) => {
+							foreach(var v in selectedViews) {
+								UIElementUtility.PlaceFitNodes(v);
+							}
+						}, DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendSeparator("");
+						evt.menu.AppendAction("Align/Left", (e) => AlignSelectedNodes(0), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Align/Center Horizontal", (e) => AlignSelectedNodes(1), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Align/Right", (e) => AlignSelectedNodes(2), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Align/Top", (e) => AlignSelectedNodes(3), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Align/Middle Vertical", (e) => AlignSelectedNodes(4), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Align/Bottom", (e) => AlignSelectedNodes(5), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Distribute/Horizontally", (e) => DistributeSelectedNodes(true), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendAction("Distribute/Vertically", (e) => DistributeSelectedNodes(false), DropdownMenuAction.AlwaysEnabled);
+						evt.menu.AppendSeparator("");
 					}
 				}
 				#endregion
@@ -1913,6 +2021,7 @@ namespace MaxyGames.UNode.Editors {
 							graphEditor.GUIChanged();
 							edge.GetSenderPort()?.owner.MarkRepaint();
 							edge.GetReceiverPort()?.owner.MarkRepaint();
+							SyncPortsToOtherWindows(edge.GetSenderPort(), edge.GetReceiverPort());
 						}, DropdownMenuAction.AlwaysEnabled);
 					}
 					evt.menu.AppendAction("Reroute", (e) => {
@@ -1965,7 +2074,7 @@ namespace MaxyGames.UNode.Editors {
 									portKind = PortKind.ValueInput,
 								};
 								foreach(var c in commands) {
-									c.graph = GraphEditor.openedGraph;
+									c.graph = graphEditor;
 									c.mousePositionOnCanvas = clickedPos;
 									c.filter = port.portData.GetFilter();
 									if(c.IsValidPort(port.owner.targetNode, commandData)) {
@@ -2039,6 +2148,7 @@ namespace MaxyGames.UNode.Editors {
 									MarkRepaint(edge.connection.Output.node);
 								}
 							}
+							SyncPortsToOtherWindows(port);
 						}, DropdownMenuAction.AlwaysEnabled);
 					}
 					else {
@@ -2052,7 +2162,7 @@ namespace MaxyGames.UNode.Editors {
 								portKind = PortKind.ValueOutput,
 							};
 							foreach(var c in commands) {
-								c.graph = GraphEditor.openedGraph;
+								c.graph = graphEditor;
 								c.mousePositionOnCanvas = clickedPos;
 								c.filter = port.portData.GetFilter();
 								if(c.IsValidPort(port.owner.targetNode, commandData)) {
@@ -2103,6 +2213,7 @@ namespace MaxyGames.UNode.Editors {
 										}
 									}
 									MarkRepaint(port.owner);
+									SyncPortsToOtherWindows(port);
 								}, DropdownMenuAction.AlwaysEnabled);
 							}
 							evt.menu.AppendAction("Disconnect All", (e) => {
@@ -2116,6 +2227,7 @@ namespace MaxyGames.UNode.Editors {
 									}
 								}
 								MarkRepaint(port.owner);
+								SyncPortsToOtherWindows(port);
 							}, DropdownMenuAction.AlwaysEnabled);
 						}
 					}
@@ -2134,7 +2246,7 @@ namespace MaxyGames.UNode.Editors {
 										portKind = PortKind.FlowOutput,
 									};
 									foreach(var c in commands) {
-										c.graph = GraphEditor.openedGraph;
+										c.graph = graphEditor;
 										c.mousePositionOnCanvas = clickedPos;
 										if(c.IsValidPort(node, commandData)) {
 											evt.menu.AppendAction(c.name, (e) => {
@@ -2165,6 +2277,7 @@ namespace MaxyGames.UNode.Editors {
 							foreach(var n in port.GetConnectedNodes()) {
 								n?.MarkRepaint();
 							}
+							SyncPortsToOtherWindows(port);
 						}, DropdownMenuAction.AlwaysEnabled);
 					}
 					else {
@@ -2204,6 +2317,7 @@ namespace MaxyGames.UNode.Editors {
 										outPort.owner.MarkRepaint();
 									}
 								}
+								SyncPortsToOtherWindows(port);
 							}, DropdownMenuAction.AlwaysEnabled);
 						}
 					}
@@ -2521,11 +2635,12 @@ namespace MaxyGames.UNode.Editors {
 			else if(type == GraphShortcutType.PlaceFitNodes) {
 				if(graphEditor.canvasData.SupportPlaceFit) {
 					if(ContainsPoint(window.rootVisualElement.ChangeCoordinatesTo(this, screenMousePosition))) {
-						if(graphData.selectedCount == 1) {
-							var selected = graphData.selecteds.First() as NodeObject;
-							if(selected != null) {
-								if(nodeViewsPerNode.TryGetValue(selected, out var view)) {
-									UIElementUtility.PlaceFitNodes(view);
+						if(graphData.selectedCount > 0) {
+							foreach(var selected in graphData.selecteds) {
+								if(selected is NodeObject nodeObject) {
+									if(nodeViewsPerNode.TryGetValue(nodeObject, out var view)) {
+										UIElementUtility.PlaceFitNodes(view);
+									}
 								}
 							}
 						}
@@ -2554,40 +2669,142 @@ namespace MaxyGames.UNode.Editors {
 			return false;
 		}
 
-		public override Rect CalculateRectToFitAll(VisualElement container) {
-			Rect rectToFit = container.layout;
-			bool reachedFirstChild = false;
-			foreach(var node in nodeViews) {
-				if(node.isHidden) {
-					if(!reachedFirstChild) {
-						rectToFit = node.hidingRect;
-						reachedFirstChild = true;
-					}
-					else {
-						rectToFit = RectUtils.Encompass(rectToFit, node.hidingRect);
-					}
-				}
-				else {
-					if(!reachedFirstChild) {
-						rectToFit = node.ChangeCoordinatesTo(contentViewContainer, new Rect(0, 0, node.layout.width, node.layout.height));
-						reachedFirstChild = true;
-					}
-					else {
-						rectToFit = RectUtils.Encompass(rectToFit, node.ChangeCoordinatesTo(contentViewContainer, new Rect(0, 0, node.layout.width, node.layout.height)));
-					}
+		private List<UNodeView> GetSelectedNodeViews() {
+			var result = new List<UNodeView>();
+			foreach(var selected in graphData.selecteds) {
+				if(selected is NodeObject nodeObject && nodeViewsPerNode.TryGetValue(nodeObject, out var view) && view != null) {
+					result.Add(view);
 				}
 			}
-			//graphElements.ForEach(delegate (GraphElement ge) {
-			//	if(ge is NodeView) {
-			//		if(!reachedFirstChild) {
-			//			rectToFit = ge.ChangeCoordinatesTo(contentViewContainer, new Rect(0, 0, ge.layout.width, ge.layout.height));
-			//			reachedFirstChild = true;
-			//		} else {
-			//			rectToFit = RectUtils.Encompass(rectToFit, ge.ChangeCoordinatesTo(contentViewContainer, new Rect(0, 0, ge.layout.width, ge.layout.height)));
-			//		}
-			//	}
-			//});
-			return rectToFit;
+			return result;
+		}
+
+		/// <summary>
+		/// Align selected nodes. Modes: 0 Left, 1 CenterHorizontal, 2 Right, 3 Top, 4 MiddleVertical, 5 Bottom.
+		/// </summary>
+		public void AlignSelectedNodes(int mode) {
+			var views = GetSelectedNodeViews();
+			if(views.Count < 2)
+				return;
+			uNodeEditorUtility.RegisterUndo(graphData.owner, "Align nodes");
+			float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+			foreach(var v in views) {
+				var r = v.GetPosition();
+				minX = Mathf.Min(minX, r.x);
+				maxX = Mathf.Max(maxX, r.x + r.width);
+				minY = Mathf.Min(minY, r.y);
+				maxY = Mathf.Max(maxY, r.y + r.height);
+			}
+			switch(mode) {
+				case 0: // Left
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.x = minX;
+						v.Teleport(r);
+					}
+					break;
+				case 1: // Center Horizontal
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.x = (minX + maxX) / 2f - r.width / 2f;
+						v.Teleport(r);
+					}
+					break;
+				case 2: // Right
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.x = maxX - r.width;
+						v.Teleport(r);
+					}
+					break;
+				case 3: // Top
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.y = minY;
+						v.Teleport(r);
+					}
+					break;
+				case 4: // Middle Vertical
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.y = (minY + maxY) / 2f - r.height / 2f;
+						v.Teleport(r);
+					}
+					break;
+				case 5: // Bottom
+					foreach(var v in views) {
+						var r = v.GetPosition();
+						r.y = maxY - r.height;
+						v.Teleport(r);
+					}
+					break;
+			}
+			MarkRepaint();
+			AutoHideGraphElement.MarkUpdateVisibility(this);
+		}
+
+		/// <summary>
+		/// Distribute selected nodes evenly by center along X or Y.
+		/// </summary>
+		public void DistributeSelectedNodes(bool horizontal) {
+			var views = GetSelectedNodeViews();
+			if(views.Count < 3)
+				return;
+			uNodeEditorUtility.RegisterUndo(graphData.owner, "Distribute nodes");
+			views.Sort((a, b) => {
+				var ra = a.GetPosition();
+				var rb = b.GetPosition();
+				return horizontal ? ra.center.x.CompareTo(rb.center.x) : ra.center.y.CompareTo(rb.center.y);
+			});
+			var first = views[0].GetPosition();
+			var last = views[views.Count - 1].GetPosition();
+			float start = horizontal ? first.center.x : first.center.y;
+			float end = horizontal ? last.center.x : last.center.y;
+			float step = (end - start) / (views.Count - 1);
+			for(int i = 1; i < views.Count - 1; i++) {
+				var v = views[i];
+				var r = v.GetPosition();
+				if(horizontal) {
+					r.x = start + step * i - r.width / 2f;
+				}
+				else {
+					r.y = start + step * i - r.height / 2f;
+				}
+				v.Teleport(r);
+			}
+			MarkRepaint();
+			AutoHideGraphElement.MarkUpdateVisibility(this);
+		}
+
+		public override Rect CalculateRectToFitAll(VisualElement container) {
+			Rect rectToFit = container.layout;
+			bool hasRect = false;
+			void Include(Rect rect) {
+				if(float.IsNaN(rect.x) || float.IsNaN(rect.y) || float.IsNaN(rect.width) || float.IsNaN(rect.height))
+					return;
+				if(float.IsInfinity(rect.x) || float.IsInfinity(rect.y) || float.IsInfinity(rect.width) || float.IsInfinity(rect.height))
+					return;
+				if(rect.width <= 0) rect.width = 200;
+				if(rect.height <= 0) rect.height = 100;
+				if(!hasRect) {
+					rectToFit = rect;
+					hasRect = true;
+				}
+				else {
+					rectToFit = RectUtils.Encompass(rectToFit, rect);
+				}
+			}
+			foreach(var node in nodeViews) {
+				if(node == null || node.nodeObject == null)
+					continue;
+				Include(node.nodeObject.position);
+			}
+			foreach(var node in _deferredNodeObjects) {
+				if(node == null || !node.IsValid)
+					continue;
+				Include(node.position);
+			}
+			return hasRect ? rectToFit : container.layout;
 		}
 
 		public Rect CalculateVisibleGraphRect() {

@@ -286,11 +286,7 @@ namespace MaxyGames.UNode {
 			/// <returns></returns>
 			public static bool HasBreakpoint(int graphID, int nodeID) {
 				if(getBreakpoints == null) {
-#if UNITY_EDITOR
-					throw new Exception("uNode is not initialized");
-#else
-				return false;
-#endif
+					return false;
 				}
 				if(Get.TryGetValue(graphID, out var hash)) {
 					return hash.Contains(nodeID);
@@ -317,11 +313,7 @@ namespace MaxyGames.UNode {
 			/// <param name="nodeID"></param>
 			public static void AddBreakpoint(int graphID, int nodeID) {
 				if(getBreakpoints == null) {
-#if UNITY_EDITOR
-					throw new Exception("uNode is not initialized");
-#else
-				return;
-#endif
+					return;
 				}
 				if(graphID == 0)
 					return;
@@ -342,11 +334,7 @@ namespace MaxyGames.UNode {
 			/// <param name="nodeID"></param>
 			public static void RemoveBreakpoint(int graphID, int nodeID) {
 				if(getBreakpoints == null) {
-#if UNITY_EDITOR
-					throw new Exception("uNode is not initialized");
-#else
-				return;
-#endif
+					return;
 				}
 				if(graphID == 0)
 					return;
@@ -367,11 +355,7 @@ namespace MaxyGames.UNode {
 			/// <param name="nodeID"></param>
 			public static void ClearBreakpoints() {
 				if(getBreakpoints == null) {
-#if UNITY_EDITOR
-					throw new Exception("uNode is not initialized");
-#else
-				return;
-#endif
+					return;
 				}
 				Get.Clear();
 				onBreakpointChanged?.Invoke();

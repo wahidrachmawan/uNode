@@ -310,6 +310,7 @@ namespace MaxyGames.UNode.Editors {
 		public VisualElement inspectorPanel;
 		[NonSerialized]
 		public VisualElement tabbarContainer;
+		private readonly Dictionary<uNodeEditor.TabData, ClickableElement> _tabElementCache = new Dictionary<uNodeEditor.TabData, ClickableElement>();
 		[NonSerialized]
 		public Toolbar statusContainerView;
 
@@ -323,6 +324,11 @@ namespace MaxyGames.UNode.Editors {
 		private ToolbarButton debugButton;
 		private ToolbarButton saveButton;
 		private ToolbarButton frameButton;
+		private ToolbarButton previewButton;
+		private ToolbarButton compileButton;
+		private ToolbarButton selectButton;
+		private ToolbarButton refreshButton;
+		private ToolbarToggle inspectorButton;
 		[SerializeField]
 		private float m_tabbarScroll;
 
@@ -655,23 +661,23 @@ namespace MaxyGames.UNode.Editors {
 
 			toolbar.Add(new ToolbarSpacer() { flex = true });
 
-			var previewBtn = new ToolbarButton() {
+			previewButton = new ToolbarButton() {
 				text = "Preview",
 				tooltip = "Preview C# Script\nHotkey: F9",
 				clickable = new Clickable(() => {
 					window?.PreviewSource();
 				})
 			};
-			toolbar.Add(previewBtn);
+			toolbar.Add(previewButton);
 
-			var compileBtn = new ToolbarButton() {
+			compileButton = new ToolbarButton() {
 				text = "Compile",
 				tooltip = "Generate C# Script\nHotkey: F10 ( compile current graph )",
 				clickable = new Clickable(Compile)
 			};
-			toolbar.Add(compileBtn);
+			toolbar.Add(compileButton);
 
-			var selectBtn = new ToolbarButton(() => {
+			selectButton = new ToolbarButton(() => {
 				if(tabData.owner != null) {
 					EditorGUIUtility.PingObject(tabData.owner);
 				}
@@ -679,26 +685,26 @@ namespace MaxyGames.UNode.Editors {
 				text = "Select",
 				tooltip = "Select graph asset",
 			};
-			toolbar.Add(selectBtn);
+			toolbar.Add(selectButton);
 
-			var refreshBtn = new ToolbarButton(() => {
+			refreshButton = new ToolbarButton(() => {
 				window?.Refresh(true);
 				window?.graphEditor.Validate();
 			}) {
 				text = "Refresh",
 				tooltip = "Refresh the graph.\nHotkey: F5",
 			};
-			toolbar.Add(refreshBtn);
+			toolbar.Add(refreshButton);
 
-			var inspectorBtn = new ToolbarToggle() {
+			inspectorButton = new ToolbarToggle() {
 				text = "Inspector",
 				tooltip = "View to edit selected node, variable, function, etc",
 			};
-			inspectorBtn.SetValueWithoutNotify(uNodeEditor.SavedData.rightVisibility);
-			inspectorBtn.RegisterValueChangedCallback(evt => {
+			inspectorButton.SetValueWithoutNotify(uNodeEditor.SavedData.rightVisibility);
+			inspectorButton.RegisterValueChangedCallback(evt => {
 				uNodeEditor.SavedData.rightVisibility = evt.newValue;
 			});
-			toolbar.Add(inspectorBtn);
+			toolbar.Add(inspectorButton);
 
 			var moreToolBtn = new ToolbarButton() {
 				text = "☰",
@@ -938,8 +944,8 @@ namespace MaxyGames.UNode.Editors {
 			tabbarContainer = null;
 			graphView?.RemoveFromHierarchy();
 			graphView = null;
-			mainGUIContainer?.RemoveFromHierarchy();
-			mainGUIContainer = null;
+			mainTabView?.RemoveFromHierarchy();
+			mainTabView = null;
 			statusContainerView?.RemoveFromHierarchy();
 			statusContainerView = null;
 			graphContentView?.RemoveFromHierarchy();
@@ -969,18 +975,26 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		private void InitTabbar(VisualElement container) {
+			if(_tabElementCache.Count > 0) {
+				var activeTabs = new HashSet<uNodeEditor.TabData>(window.tabDatas);
+				var stale = _tabElementCache.Keys.Where(k => !activeTabs.Contains(k)).ToArray();
+				for(int i = 0; i < stale.Length; i++) {
+					_tabElementCache.Remove(stale[i]);
+				}
+			}
 			#region Main/Selection Tab
 			if(window.mainTab != null && window.mainTab == window.selectedTab && !window.mainTab.selectedGraphData.IsValidGraph) {
 				window.mainTab.owner = null;
 				window.mainTab.graph = null;
 				window.mainTab.selectedGraphData = new GraphEditorData();
 			}
-			var tabMainElement = new ClickableElement("\"Main\"") {
+			var tabMainElement = new ClickableElement("Main") {
 				name = "tab-element",
 				onClick = (_) => {
 					window.ChangeEditorTab(null);
 				},
 			};
+			tabMainElement.ShowIcon(uNodeEditorUtility.GetTypeIcon(typeof(TypeIcons.GraphIcon)));
 			tabMainElement.AddManipulator(new ContextualMenuManipulator((evt) => {
 				evt.menu.AppendAction("Close All But This", (act) => {
 					window.tabDatas.Clear();
@@ -991,7 +1005,7 @@ namespace MaxyGames.UNode.Editors {
 				evt.menu.AppendAction("Find Object", (act) => {
 					EditorGUIUtility.PingObject(window.mainTab.owner);
 					ReloadTabbar();
-				}, DropdownMenuAction.AlwaysEnabled);
+				}, (act) => window.mainTab.owner != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
 				evt.menu.AppendAction("Select Object", (act) => {
 					EditorGUIUtility.PingObject(window.mainTab.owner);
 #if UNITY_6000_4_OR_NEWER
@@ -1000,7 +1014,7 @@ namespace MaxyGames.UNode.Editors {
 					Selection.instanceIDs = new int[] { window.mainTab.owner.GetInstanceID() };
 #endif
 					ReloadTabbar();
-				}, DropdownMenuAction.AlwaysEnabled);
+				}, (act) => window.mainTab.owner != null ? DropdownMenuAction.Status.Normal : DropdownMenuAction.Status.Disabled);
 			}));
 			if(window.selectedTab == window.mainTab) {
 				tabMainElement.AddToClassList("tab-selected");
@@ -1033,6 +1047,7 @@ namespace MaxyGames.UNode.Editors {
 							if(tabData.selectedGraphData?.currentCanvas is UGraphElement oldCanvas && graph.GraphData.GetElementByID(oldCanvas.id) is UGraphElement newCanvas) {
 								graphData.currentCanvas = newCanvas;
 								graphData.position = tabData.selectedGraphData.position;
+								graphData.zoomScale = tabData.selectedGraphData.zoomScale;
 							}
 
 							if(window.selectedTab == tabData) {
@@ -1061,12 +1076,23 @@ namespace MaxyGames.UNode.Editors {
 					//i--;
 					continue;
 				}
-				var tabElement = new ClickableElement(tabData.displayName) {
+				if(_tabElementCache.TryGetValue(tabData, out var cachedTabElement) && cachedTabElement != null) {
+					cachedTabElement.RemoveFromHierarchy();
+					var cachedLabel = tabData.locked ? ("[L] " + tabData.displayName) : tabData.displayName;
+					cachedTabElement.label.text = cachedLabel;
+					cachedTabElement.ShowIcon(uNodeEditorUtility.GetTypeIcon(tabData.owner));
+					cachedTabElement.EnableInClassList("tab-selected", window.selectedTab == tabData);
+					container.Add(cachedTabElement);
+					continue;
+				}
+				var tabLabel = tabData.locked ? ("[L] " + tabData.displayName) : tabData.displayName;
+				var tabElement = new ClickableElement(tabLabel) {
 					name = "tab-element",
 					onClick = (_) => {
 						window.ChangeEditorTab(tabData);
 					},
 				};
+				_tabElementCache[tabData] = tabElement;
 				tabElement.RemoveManipulator(tabElement.clickable);
 				tabElement.ShowIcon(uNodeEditorUtility.GetTypeIcon(tabData.owner));
 
@@ -1099,23 +1125,45 @@ namespace MaxyGames.UNode.Editors {
 					},
 					onDragPerform = (evt) => {
 						var tab = DragAndDrop.GetGenericData(TabDragKEY) as uNodeEditor.TabData;
-						if(tab != null) {
+						if(tab == null || tab == tabData)
+							return;
+						//Find the window that currently owns the dragged tab.
+						uNodeEditor sourceWindow = null;
+						foreach(var w in uNodeEditor.openWindows) {
+							if(w != null && w.tabDatas.Contains(tab)) { sourceWindow = w; break; }
+						}
+						if(sourceWindow != null && sourceWindow != window) {
+							//Cross-window move.
+							uNodeEditor.MoveTab(tab, sourceWindow, window);
+						}
+						else {
+							//Reorder within the same window.
 							var tabIndex = window.tabDatas.IndexOf(tab);
 							var currentIndex = window.tabDatas.IndexOf(tabData);
-							var selectedTab = window.selectedTab;
-							window.tabDatas[tabIndex] = tabData;
-							window.tabDatas[currentIndex] = tab;
-							window.selectedTab = selectedTab;
-							ReloadTabbar();
+							if(tabIndex >= 0 && currentIndex >= 0) {
+								var selectedTab = window.selectedTab;
+								window.tabDatas[tabIndex] = tabData;
+								window.tabDatas[currentIndex] = tab;
+								window.selectedTab = selectedTab;
+								window.SaveEditorData();
+								ReloadTabbar();
+							}
 						}
+						DragAndDrop.AcceptDrag();
 					},
 				});
 				tabElement.AddManipulator(new ContextualMenuManipulator((evt) => {
 					evt.menu.AppendAction("Close", (act) => {
 						var oldData = window.selectedTab;
 						window.tabDatas.Remove(tabData);
+						if(oldData == tabData || !window.tabDatas.Contains(oldData)) {
+							window.selectedTab = null;
+							window.ChangeEditorTab(null);
+						}
+						else {
+							window.selectedTab = oldData;
+						}
 						window.SaveEditorData();
-						window.ChangeEditorTab(oldData);
 						ReloadTabbar();
 					}, DropdownMenuAction.AlwaysEnabled);
 					evt.menu.AppendAction("Close All", (act) => {
@@ -1135,10 +1183,18 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Close to the Left", (act) => {
 						int index = window.tabDatas.IndexOf(tabData);
 						if(index > 0) {
+							var selected = window.selectedTab;
 							index--;
 							while(index >= 0) {
 								window.tabDatas.RemoveAt(index);
 								index--;
+							}
+							if(selected == null || !window.tabDatas.Contains(selected)) {
+								window.selectedTab = null;
+								window.ChangeEditorTab(tabData);
+							}
+							else {
+								window.selectedTab = selected;
 							}
 						}
 						window.SaveEditorData();
@@ -1147,9 +1203,17 @@ namespace MaxyGames.UNode.Editors {
 					evt.menu.AppendAction("Close to the Right", (act) => {
 						int index = window.tabDatas.IndexOf(tabData);
 						if(index >= 0) {
+							var selected = window.selectedTab;
 							index++;
 							while(window.tabDatas.Count > index) {
 								window.tabDatas.RemoveAt(index);
+							}
+							if(selected == null || !window.tabDatas.Contains(selected)) {
+								window.selectedTab = null;
+								window.ChangeEditorTab(tabData);
+							}
+							else {
+								window.selectedTab = selected;
 							}
 						}
 						window.SaveEditorData();
@@ -1169,6 +1233,20 @@ namespace MaxyGames.UNode.Editors {
 #endif
 						ReloadTabbar();
 					}, DropdownMenuAction.AlwaysEnabled);
+					evt.menu.AppendSeparator("");
+					evt.menu.AppendAction("Open in New Window", (act) => {
+						if(tabData.owner != null) {
+							uNodeEditor.OpenInNewWindow(tabData.owner);
+						}
+					}, DropdownMenuAction.AlwaysEnabled);
+					evt.menu.AppendAction(tabData.locked ? "Unlock Tab" : "Lock Tab", (act) => {
+						tabData.locked = !tabData.locked;
+						window.SaveEditorData();
+						ReloadTabbar();
+					}, DropdownMenuAction.AlwaysEnabled);
+					evt.menu.AppendAction("Move to New Window", (act) => {
+						MoveTabToNewWindow(tabData);
+					}, DropdownMenuAction.AlwaysEnabled);
 				}));
 				if(window.selectedTab == tabData) {
 					tabElement.AddToClassList("tab-selected");
@@ -1184,7 +1262,11 @@ namespace MaxyGames.UNode.Editors {
 				{
 					plusElement.menu = new DropdownMenu();
 					plusElement.menu.AppendAction("Open...", (act) => {
-						uNodeEditor.OpenFilePanel();
+						uNodeEditor.OpenFilePanel(false, window);
+						ReloadTabbar();
+					});
+					plusElement.menu.AppendAction("Open in New Window...", (act) => {
+						uNodeEditor.OpenFilePanel(true);
 						ReloadTabbar();
 					});
 
@@ -1215,6 +1297,26 @@ namespace MaxyGames.UNode.Editors {
 				container.Add(plusElement);
 			}
 			#endregion
+		}
+
+		private void MoveTabToNewWindow(uNodeEditor.TabData tabData) {
+			var oldWindow = window;
+			if(oldWindow == null || tabData == null)
+				return;
+			var newWindow = uNodeEditor.ShowNewWindow();
+			if(newWindow == null)
+				return;
+			oldWindow.tabDatas.Remove(tabData);
+			newWindow.tabDatas.Add(tabData);
+			var nextTab = oldWindow.selectedTab;
+			if(nextTab == tabData || nextTab == oldWindow.mainTab) {
+				nextTab = null;
+			}
+			oldWindow.ChangeEditorTab(nextTab);
+			newWindow.ChangeEditorTab(tabData);
+			oldWindow.SaveEditorData();
+			newWindow.SaveEditorData();
+			ReloadTabbar();
 		}
 
 		private void ReloadTabbar() {
@@ -1252,10 +1354,40 @@ namespace MaxyGames.UNode.Editors {
 			tabbarContainer.SendToBack();
 		}
 
+		private UnityEngine.Object _pathbarOwner;
+		private IGraph _pathbarGraph;
+		private UGraphElement _pathbarRoot;
+		private UGraphElement _pathbarGroup;
+		private int _pathbarVersion;
+		private VisualElement _pathbarElement;
+
 		private void ReloadPathbar() {
+			if(graphData.graph == null) {
+				_pathbarElement = null;
+				return;
+			}
+			var currentRoot = graphData.selectedRoot;
+			var currentGroup = graphData.selectedGroup;
+			var graphVersion = graphData.graphData?.version ?? 0;
+			if(_pathbarElement != null &&
+				ReferenceEquals(_pathbarOwner, graphData.owner) &&
+				ReferenceEquals(_pathbarGraph, graphData.graph) &&
+				ReferenceEquals(_pathbarRoot, currentRoot) &&
+				ReferenceEquals(_pathbarGroup, currentGroup) &&
+				_pathbarVersion == graphVersion) {
+				_pathbarElement.RemoveFromHierarchy();
+				tabbarContainer.Add(_pathbarElement);
+				return;
+			}
+			_pathbarOwner = graphData.owner;
+			_pathbarGraph = graphData.graph;
+			_pathbarRoot = currentRoot;
+			_pathbarGroup = currentGroup;
+			_pathbarVersion = graphVersion;
 			var pathbar = new VisualElement() {
 				name = "pathbar"
 			};
+			_pathbarElement = pathbar;
 			if(graphData.graph != null) {
 				var graph = new ClickableElement(graphData.graph.GetGraphName()) {
 					name = "path-element"
@@ -1405,12 +1537,6 @@ namespace MaxyGames.UNode.Editors {
 					}
 				}
 			}
-			else {
-				var graph = new ClickableElement("[NO GRAPH]") {
-					name = "path-element"
-				};
-				pathbar.Add(graph);
-			}
 			tabbarContainer.Add(pathbar);
 		}
 
@@ -1432,10 +1558,53 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		bool IsCurrentGraphChange(object obj) {
+			if(obj == null || graphData == null)
+				return false;
+			if(ReferenceEquals(obj, graphData.owner) || ReferenceEquals(obj, graphData.graph) || ReferenceEquals(obj, graphData.RootOwner))
+				return true;
+			if(obj is IGraph graph) {
+				return ReferenceEquals(graph.GraphData, graphData.graphData);
+			}
+			if(obj is Graph graphDataObj) {
+				return ReferenceEquals(graphDataObj, graphData.graphData);
+			}
+			if(obj is UGraphElement element) {
+				return ReferenceEquals(element.graph, graphData.graphData);
+			}
+			return false;
+		}
+
+		void MarkPanelDirty(object obj) {
+			if(graphPanel == null)
+				return;
+			GraphPanel.PanelSection sections;
+			if(obj is NodeObject nodeObject) {
+				sections = nodeObject.node is BaseEventNode ? GraphPanel.PanelSection.Events : GraphPanel.PanelSection.None;
+			}
+			else if(obj is Variable) {
+				sections = GraphPanel.PanelSection.Variables | GraphPanel.PanelSection.Local;
+			}
+			else if(obj is Property) {
+				sections = GraphPanel.PanelSection.Properties;
+			}
+			else if(obj is Function) {
+				sections = GraphPanel.PanelSection.Functions;
+			}
+			else if(obj is Constructor) {
+				sections = GraphPanel.PanelSection.Constructors;
+			}
+			else {
+				sections = GraphPanel.PanelSection.All;
+			}
+			graphPanel.MarkDirty(sections);
+		}
+
 		public override void GUIChanged(object obj, UIChangeType changeType) {
 			if(obj is Node) {
 				obj = (obj as Node).nodeObject;
 			}
+			MarkPanelDirty(obj);
 			switch(changeType) {
 				case UIChangeType.Small:
 					if(obj is NodeObject) {
@@ -1448,7 +1617,7 @@ namespace MaxyGames.UNode.Editors {
 								}
 								else {
 									view.UpdateUI();
-									view.MarkDirtyRepaint();
+									graphView.MarkRepaint(view);
 								}
 							}
 							else {
@@ -1458,7 +1627,14 @@ namespace MaxyGames.UNode.Editors {
 							}
 						}
 					}
-					MarkReloadTabbar();
+					else if(IsCurrentGraphChange(obj)) {
+						//Structural graph change (connect, disconnect, delete, etc.): reload views in every
+						//window that is showing this graph.
+						ReloadView(false);
+					}
+					else {
+						MarkReloadTabbar();
+					}
 					break;
 				case UIChangeType.Average:
 					if(obj is NodeObject) {
@@ -1474,10 +1650,12 @@ namespace MaxyGames.UNode.Editors {
 								graphView.cachedNodeMap.Remove(nodeObject);
 							}
 						}
-						MarkReloadTabbar();
 					}
 					else if(obj is Variable || obj is Property || obj is Function || obj is Constructor) {
 						ReloadView(true);
+					}
+					else if(IsCurrentGraphChange(obj)) {
+						ReloadView(false);
 					}
 					else {
 						MarkReloadTabbar();
@@ -1629,6 +1807,57 @@ namespace MaxyGames.UNode.Editors {
 			EditorGUILayout.EndScrollView();
 		}
 
+		private void ShowErrorStatusMenu() {
+			var graph = graphData?.graph;
+			var menu = new GenericMenu();
+			int count = 0;
+			if(graph != null) {
+				if(GraphEditorUtility.ErrorChecker.defaultAnalizer.graphErrors.TryGetValue(graph, out var map)) {
+					foreach(var pair in map) {
+						if(pair.Key == null) continue;
+						foreach(var error in pair.Value.GetErrors(InfoType.Error)) {
+							if(error == null) continue;
+							AddErrorMenuItem(menu, pair.Key, error);
+							if(++count >= 12) goto DONE;
+						}
+					}
+				}
+				foreach(var pair in CompileErrorUtility.GetErrors(graph)) {
+					if(pair.Key == null) continue;
+					foreach(var error in pair.Value) {
+						if(error == null || error.type != InfoType.Error) continue;
+						AddErrorMenuItem(menu, pair.Key, error);
+						if(++count >= 12) goto DONE;
+					}
+				}
+			}
+			DONE:
+			if(count == 0) {
+				menu.AddDisabledItem(new GUIContent("No errors in this graph"));
+			}
+			else {
+				menu.AddSeparator("");
+			}
+			menu.AddItem(new GUIContent("Open Error Check"), false, () => ErrorCheckWindow.ShowWindow());
+			menu.ShowAsContext();
+		}
+
+		private void AddErrorMenuItem(GenericMenu menu, UGraphElement element, ErrorMessage error) {
+			string text = error.message ?? "Error";
+			int newLine = text.IndexOf('\n');
+			if(newLine >= 0) text = text.Substring(0, newLine);
+			if(text.Length > 80) text = text.Substring(0, 80) + "...";
+			string nodeName = element is IPrettyName pretty ? pretty.GetPrettyName() : element.name;
+			menu.AddItem(new GUIContent($"{nodeName}: {text}"), false, () => {
+				uNodeEditor.Highlight(element);
+				if(element is NodeObject nodeObject) {
+					if(uNodeEditor.window?.graphEditor is UIElementGraph uiGraph && uiGraph.graphView != null) {
+						uiGraph.graphView.Frame(new[] { nodeObject });
+					}
+				}
+			});
+		}
+
 		private int lastErrorCount;
 		public override void OnErrorUpdated() {
 			var errorCount = window != null ? window.ErrorsCount() : 0;
@@ -1655,7 +1884,7 @@ namespace MaxyGames.UNode.Editors {
 					name = "status-error",
 					//text = "0 errors",
 					clickable = new Clickable(() => {
-						ErrorCheckWindow.ShowWindow();
+						ShowErrorStatusMenu();
 					})
 				};
 				errorStatus.style.flexDirection = FlexDirection.Row;
@@ -1753,6 +1982,11 @@ namespace MaxyGames.UNode.Editors {
 					flex = true,
 				});
 
+				//One-line ECS compile status when an ECS graph is open.
+				if(window != null) {
+					window.EnsureEcsStatusLabel(statusContainerView);
+				}
+
 				#region Zoom
 				zoomStatus = new ToolbarMenu() {
 					name = "status-zoom",
@@ -1831,100 +2065,52 @@ namespace MaxyGames.UNode.Editors {
 			ReloadTabbar();
 		}
 
-		private IMGUIContainer mainGUIContainer;
-		private uNodeEditor.GraphExplorerTree explorerTree;
-		private UnityEditor.IMGUI.Controls.SearchField explorerSearch;
+		private MainTabView mainTabView;
 		private bool needReloadMainTab;
+
+		private void SetGraphToolbarVisible(bool visible) {
+			var display = visible ? DisplayStyle.Flex : DisplayStyle.None;
+			if(leftVisibilityBtn != null)
+				leftVisibilityBtn.style.display = display;
+			if(frameButton != null)
+				frameButton.style.display = display;
+			if(previewButton != null)
+				previewButton.style.display = display;
+			if(compileButton != null)
+				compileButton.style.display = display;
+			if(selectButton != null)
+				selectButton.style.display = display;
+			if(refreshButton != null)
+				refreshButton.style.display = display;
+			if(inspectorButton != null)
+				inspectorButton.style.display = display;
+		}
 
 		public override void DrawMainTab(uNodeEditor window) {
 			base.DrawMainTab(window);
+			SetGraphToolbarVisible(false);
 			if(rootContent == null) {
 				OnEnable();
 			}
-			if(mainGUIContainer == null) {
-				if(explorerSearch == null) {
-					explorerSearch = new UnityEditor.IMGUI.Controls.SearchField();
-				}
-				if(explorerTree == null) {
-					explorerTree = new uNodeEditor.GraphExplorerTree();
-				}
-				if(needReloadMainTab) {
-					needReloadMainTab = false;
-					explorerTree.Reload();
-				}
-				mainGUIContainer = new IMGUIContainer(DrawMainTabGUI);
-				mainGUIContainer.style.flexGrow = 1;
-				mainGUIContainer.cullingEnabled = true;
+			if(mainTabView == null) {
+				mainTabView = new MainTabView(window);
 			}
-
-			if(mainGUIContainer.parent == null) {
-				rootContent.Add(mainGUIContainer);
-				mainGUIContainer.BringToFront();
+			if(needReloadMainTab) {
+				needReloadMainTab = false;
+				mainTabView.RefreshData();
+			}
+			if(mainTabView.parent == null) {
+				rootContent.Add(mainTabView);
+				mainTabView.BringToFront();
 			}
 			if(graphPanelView?.parent != null) {
 				graphPanelView.RemoveFromHierarchy();
 			}
 		}
 
-		void DrawMainTabGUI() {
-			var areaRect = new Rect(0, 0, mainGUIContainer.layout.width, mainGUIContainer.layout.height);
-			var explorerRect = areaRect;
-			if(explorerRect.width > 400) {
-				var rect = new Rect(400, 0, explorerRect.width - 400, explorerRect.height);
-				explorerRect.width = 400;
-				if(rect.width > 300) {
-					explorerRect.width += rect.width - 300;
-					rect.x += rect.width - 300;
-					rect.width = 300;
-				}
-				GUILayout.BeginArea(rect);
-				if(GUILayout.Button(new GUIContent("New Graph"))) {
-					GraphCreatorWindow.ShowWindow();
-					Event.current.Use();
-				}
-				if(GUILayout.Button(new GUIContent("Open Graph"))) {
-					uNodeEditor.OpenFilePanel();
-				}
-				if(Selection.activeGameObject == null) {
-					EditorGUILayout.HelpBox("Double Click a uNode Graph Assets to edit the graph or click 'New Graph' to create a new graph.\n" +
-						"Or select a GameObject in hierarchy to create a new Scene Graph", MessageType.Info);
-				}
-				else {
-					if(uNodeEditorUtility.IsPrefab(Selection.activeGameObject)) {
-						var comp = Selection.activeGameObject.GetComponent<IInstancedGraph>();
-						if(comp != null && comp.OriginalGraph != null) {
-							if(GUILayout.Button(new GUIContent("Edit Graph"))) {
-								uNodeEditor.Open(comp.OriginalGraph);
-								Event.current.Use();
-								return;
-							}
-							EditorGUILayout.HelpBox(string.Format("To edit \'{0}\' graph, please edit graph in new Tab", Selection.activeGameObject.name), MessageType.Info);
-						}
-					}
-					else {
-						if(GUILayout.Button(new GUIContent("Create from Selection"))) {
-							var graph = Selection.activeGameObject.AddComponent<GraphComponent>();
-							uNodeEditor.Open(graph);
-							Event.current.Use();
-							return;
-						}
-						EditorGUILayout.HelpBox(string.Format("To begin a new uNode graph with \'{0}\', create a uNode component", Selection.activeGameObject.name), MessageType.Info);
-					}
-				}
-				GUILayout.EndArea();
-			}
-			var search = explorerSearch.OnGUI(new Rect(0, 0, explorerRect.width, 16), explorerTree.searchString);
-			if(search != explorerTree.searchString) {
-				explorerTree.searchString = search;
-				explorerTree.Reload();
-			}
-			explorerRect.height -= 16;
-			explorerRect.y += 16;
-			explorerTree.OnGUI(explorerRect);
-		}
-
 		public override void DrawCanvas(uNodeEditor window) {
 			base.DrawCanvas(window);
+			SetGraphToolbarVisible(true);
 			if(graphContentView == null) {
 				OnEnable();
 			}
@@ -1936,8 +2122,8 @@ namespace MaxyGames.UNode.Editors {
 				rootContent.Add(statusContainerView);
 				statusContainerView.BringToFront();
 			}
-			if(mainGUIContainer?.parent != null) {
-				mainGUIContainer.RemoveFromHierarchy();
+			if(mainTabView?.parent != null) {
+				mainTabView.RemoveFromHierarchy();
 			}
 
 			if(Event.current.type == EventType.Repaint && uNodeThreadUtility.frame % 2 == 0) {
@@ -2025,6 +2211,10 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		internal void ReloadGraphPanel() {
+			graphPanel?.ReloadView();
+		}
+
 		public void UpdateGraphPanelPosition() {
 			UpdateSidePanelButton();
 			if(graphPanelView != null && rootContainer != null) {
@@ -2069,7 +2259,7 @@ namespace MaxyGames.UNode.Editors {
 		public override void MoveCanvas(Vector2 position) {
 			base.MoveCanvas(position);
 			if(graphView != null) {
-				graphView.UpdatePosition(position, graphView.scale);
+				graphView.UpdatePosition(graphData.position, zoomScale);
 			}
 			// ReloadView();
 		}

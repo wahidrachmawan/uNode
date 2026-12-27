@@ -583,7 +583,8 @@ namespace MaxyGames.UNode.Editors {
 				return result;
 			}
 
-			private static UGraphElement[] DoPaste(UGraphElement parent, UGraphElement[] elements, PasteOption option = default) {
+			private static UGraphElement[] DoPaste(UGraphElement parent, UGraphElement[] elements, PasteOption option = default, Dictionary<UGraphElement, UGraphElement> targetParents = null, IGraph targetGraph = null) {
+				var targetContainer = targetGraph ?? parent.graphContainer;
 				//The all copied element including the childrens
 				var allElements = new HashSet<UGraphElement>(elements);
 				//The all of old guids of object to paste
@@ -764,10 +765,10 @@ namespace MaxyGames.UNode.Editors {
 									}
 								}
 							}
-							else if(mData.targetType == MemberData.TargetType.Self && parent.graphContainer != null) {
+							else if(mData.targetType == MemberData.TargetType.Self && targetContainer != null) {
 								var self = mData.Get(null);
-								if(self != parent.graphContainer) {
-									mData.CopyFrom(MemberData.This(parent.graphContainer));
+								if(self != targetContainer) {
+									mData.CopyFrom(MemberData.This(targetContainer));
 								}
 							}
 						}
@@ -788,7 +789,11 @@ namespace MaxyGames.UNode.Editors {
 				}
 				//We just need to set the parent of all root of the copied elements.
 				for(int i = 0; i < elements.Length; i++) {
-					elements[i].SetParent(parent);
+					UGraphElement targetParent = parent;
+					if(targetParents != null && targetParents.TryGetValue(elements[i], out var mappedParent) && mappedParent != null) {
+						targetParent = mappedParent;
+					}
+					elements[i].SetParent(targetParent);
 				}
 
 				postAction?.Invoke();
@@ -843,6 +848,105 @@ namespace MaxyGames.UNode.Editors {
 
 				//Return the result
 				return elements;
+			}
+
+			/// <summary>
+			/// Paste the contents of a saved graph template into a newly created graph.
+			/// Every element (nodes, variables, properties, functions, constructors, event graphs)
+			/// is copied with new IDs and all internal references are remapped.
+			/// </summary>
+			public static void PasteTemplate(Graph templateGraph, IGraph target) {
+				if(templateGraph == null)
+					throw new ArgumentNullException(nameof(templateGraph));
+				if(target == null)
+					throw new ArgumentNullException(nameof(target));
+				var targetGraph = target.GraphData;
+				if(targetGraph == null)
+					throw new Exception("Target graph data is null.");
+				var targetContainer = target;
+				var source = SerializedGraph.MakeCopy(templateGraph);
+				var parentMap = new Dictionary<UGraphElement, UGraphElement>();
+				var roots = new List<UGraphElement>();
+
+				void AddChildren(UGraphElement sourceContainer, UGraphElement targetParent) {
+					if(sourceContainer == null || targetParent == null)
+						return;
+					foreach(var child in sourceContainer) {
+						if(child == null) continue;
+						parentMap[child] = targetParent;
+						roots.Add(child);
+					}
+				}
+
+				// The template replaces the new graph contents, so remove any starter elements
+				// the graph creator added (e.g. default Start/Update events).
+				void ClearChildren(UGraphElement container, params Type[] keepTypes) {
+					if(container == null)
+						return;
+					var existing = new List<UGraphElement>();
+					foreach(var child in container) {
+						if(child != null) existing.Add(child);
+					}
+					foreach(var child in existing) {
+						if(keepTypes != null && keepTypes.Any(t => t.IsInstanceOfType(child)))
+							continue;
+						child.Destroy();
+					}
+				}
+				ClearChildren(targetGraph.mainGraphContainer);
+				ClearChildren(targetGraph.variableContainer);
+				ClearChildren(targetGraph.propertyContainer);
+				ClearChildren(targetGraph.functionContainer);
+				ClearChildren(targetGraph.constructorContainer);
+				ClearChildren(targetGraph.eventGraphContainer, typeof(MainGraphContainer));
+
+				// Main graph nodes (and regions/notes/state machines)
+				AddChildren(source.mainGraphContainer, targetGraph.mainGraphContainer);
+				// Variables
+				AddChildren(source.variableContainer, targetGraph.variableContainer);
+				// Properties
+				AddChildren(source.propertyContainer, targetGraph.propertyContainer);
+				// Functions (their entry node and child nodes travel with them)
+				AddChildren(source.functionContainer, targetGraph.functionContainer);
+				// Constructors
+				AddChildren(source.constructorContainer, targetGraph.constructorContainer);
+				// Event graph containers (except the main graph container which we already handled)
+				if(source.eventGraphContainer != null) {
+					foreach(var child in source.eventGraphContainer) {
+						if(child == null || child is MainGraphContainer) continue;
+						parentMap[child] = targetGraph.eventGraphContainer;
+						roots.Add(child);
+					}
+				}
+				// Any other direct children of the graph (custom containers etc.)
+				foreach(var child in source) {
+					if(child == null) continue;
+					if(child is MainGraphContainer || child is VariableContainer || child is PropertyContainer ||
+						child is FunctionContainer || child is ConstructorContainer || child is EventGraphContainer) {
+						continue;
+					}
+					parentMap[child] = targetGraph;
+					roots.Add(child);
+				}
+
+				try {
+					if(targetGraph.graphLayout != templateGraph.graphLayout) {
+						targetGraph.graphLayout = templateGraph.graphLayout;
+					}
+					if(roots.Count > 0) {
+						DoPaste(targetGraph, roots.ToArray(), new PasteOption() { removeOtherConnections = false }, parentMap, targetContainer);
+					}
+					try {
+						targetGraph.InitializeElement();
+					}
+					catch(Exception ex) {
+						Debug.LogWarning("Template: failed to initialize pasted graph: " + ex.Message);
+					}
+				}
+				finally {
+					source.owner = null;
+					source.Destroy();
+				}
 			}
 		}
 		#endregion
@@ -932,13 +1036,14 @@ namespace MaxyGames.UNode.Editors {
 				var graph = element.graphContainer;
 				if(graph == null)
 					return null;
+				IEnumerable<ErrorMessage> result = Enumerable.Empty<ErrorMessage>();
 				if(defaultAnalizer.graphErrors.TryGetValue(graph, out var map)) {
 					if(map.TryGetValue(element, out var graphError)) {
-						return graphError.GetErrors(type);
+						result = graphError.GetErrors(type);
 					}
 
 				}
-				return Enumerable.Empty<ErrorMessage>();
+				return result.Concat(CompileErrorUtility.GetErrors(element).Where(e => e.type == type));
 			}
 
 			public static IEnumerable<ErrorMessage> GetErrorMessages(UGraphElement element) {
@@ -947,13 +1052,14 @@ namespace MaxyGames.UNode.Editors {
 				var graph = element.graphContainer;
 				if(graph == null)
 					return null;
+				IEnumerable<ErrorMessage> result = Enumerable.Empty<ErrorMessage>();
 				if(defaultAnalizer.graphErrors.TryGetValue(graph, out var map)) {
 					if(map.TryGetValue(element, out var graphError)) {
-						return graphError.GetErrors();
+						result = graphError.GetErrors();
 					}
 
 				}
-				return Enumerable.Empty<ErrorMessage>();
+				return result.Concat(CompileErrorUtility.GetErrors(element));
 			}
 
 			public static void RegisterErrorMessage(UGraphElement element, ErrorMessage error) {
@@ -1023,7 +1129,7 @@ namespace MaxyGames.UNode.Editors {
 								analizer.CheckGraphErrors(errorAnalizer, graph);
 							}
 							catch(Exception ex) {
-								errorAnalizer.RegisterError(graphData, ex.ToString());
+								errorAnalizer.RegisterError(graphData, "Internal analyzer error: " + ex.Message);
 							}
 						}
 					}
@@ -1039,7 +1145,7 @@ namespace MaxyGames.UNode.Editors {
 								analizer.CheckElementErrors(errorAnalizer, e);
 							}
 							catch(Exception ex) {
-								errorAnalizer.RegisterError(e, ex.ToString());
+								errorAnalizer.RegisterError(e, "Internal analyzer error: " + ex.Message);
 							}
 						}
 						if(e is NodeObject nodeObject && nodeObject.node != null) {
@@ -1049,7 +1155,7 @@ namespace MaxyGames.UNode.Editors {
 									analizer.CheckNodeErrors(errorAnalizer, nodeObject.node);
 								}
 								catch(Exception ex) {
-									errorAnalizer.RegisterError(e, ex.ToString());
+									errorAnalizer.RegisterError(e, "Internal analyzer error: " + ex.Message);
 								}
 							}
 						}

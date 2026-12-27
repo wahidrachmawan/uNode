@@ -508,6 +508,15 @@ namespace MaxyGames.UNode.Editors {
 			GetGraphPosition(obj).position = position;
 		}
 
+		public float zoomScale {
+			get {
+				return GetCurrentCanvasData().zoomScale;
+			}
+			set {
+				GetCurrentCanvasData().zoomScale = value;
+			}
+		}
+
 		public GraphCanvas GetCurrentCanvasData() {
 			return GetGraphPosition(currentCanvas, false);
 		}

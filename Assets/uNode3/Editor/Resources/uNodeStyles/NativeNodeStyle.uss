@@ -249,6 +249,10 @@ PortView > Image {
 .dimmed-node > #node-border {
     opacity: 0.6;
 }
+
+.search-dimmed-node > #node-border {
+    opacity: 0.2;
+}
 /*
 #contents > #top > #input {
     flex-shrink: 1;

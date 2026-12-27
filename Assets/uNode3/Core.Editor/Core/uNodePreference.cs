@@ -391,8 +391,7 @@ Note: Auto Generate on Buld will always using Unity method.")]
 					menu.AddItem(new GUIContent("Default"), string.IsNullOrEmpty(preferenceData.editorTheme), () => {
 						preferenceData.editorTheme = "";
 						Cached.editorTheme = null;
-						nodeGraph.OnDisable();
-						Cached.nodeGraph = null;
+						uNodeEditor.ReloadThemeAllWindows();
 						SavePreference();
 					});
 					menu.AddSeparator("");
@@ -481,9 +480,7 @@ Recommended value is between 10-100."), preferenceData.maxReloadMilis);
 				if(graphPanelPos != uNodeEditor.SavedData.graphPanelPosition) {
 					uNodeEditor.SavedData.graphPanelPosition = graphPanelPos;
 					uNodeEditor.SaveOptions();
-					if(uNodeEditor.window != null && uNodeEditor.window.graphEditor is UIElementGraph uGraph) {
-						uGraph.UpdateGraphPanelPosition();
-					}
+					uNodeEditor.UpdatePanelPositionAllWindows();
 				}
 			}
 			else if(selectedMenu == 1) {
@@ -813,43 +810,42 @@ Recommended value is between 10-100."), preferenceData.maxReloadMilis);
 			}
 		}
 
-		public static GraphEditor nodeGraph {
-			get {
-				if(Cached.nodeGraph == null) {
-					if(!string.IsNullOrEmpty(preferenceData.editorTheme) && preferenceData.editorTheme.StartsWith("@")) {
-						var customGraphs = uNodeEditorUtility.FindCustomGraph();
-						foreach(var g in customGraphs) {
-							if(string.IsNullOrEmpty(g.name))
-								continue;
-							if(preferenceData.editorTheme == "@" + g.name) {
-								Cached.nodeGraph = ReflectionUtils.CreateInstance(g.type) as GraphEditor;
-								return Cached.nodeGraph;
-							}
-						}
-					}
-					if(editorTheme != null) {
-						var graphType = editorTheme.GetGraphType();
-						if(graphType == null) {
-							var customGraphs = uNodeEditorUtility.FindCustomGraph();
-							if(customGraphs != null && customGraphs.Count > 0) {
-								graphType = customGraphs[0]?.type;
-							}
-							if(graphType == null) {
-								return NoneGraph.instance;
-							}
-						}
-						Cached.nodeGraph = System.Activator.CreateInstance(graphType) as GraphEditor;
-					}
-					else {
-						return NoneGraph.instance;
+		/// <summary>
+		/// Create a new graph editor instance for a window.
+		/// </summary>
+		public static GraphEditor CreateGraphEditor() {
+			if(!string.IsNullOrEmpty(preferenceData.editorTheme) && preferenceData.editorTheme.StartsWith("@")) {
+				var customGraphs = uNodeEditorUtility.FindCustomGraph();
+				foreach(var g in customGraphs) {
+					if(string.IsNullOrEmpty(g.name))
+						continue;
+					if(preferenceData.editorTheme == "@" + g.name) {
+						return ReflectionUtils.CreateInstance(g.type) as GraphEditor;
 					}
 				}
-				return Cached.nodeGraph;
+			}
+			if(editorTheme == null)
+				return NoneGraph.instance;
+			var graphType = editorTheme.GetGraphType();
+			if(graphType == null) {
+				var customGraphs = uNodeEditorUtility.FindCustomGraph();
+				if(customGraphs != null && customGraphs.Count > 0) {
+					graphType = customGraphs[0]?.type;
+				}
+			}
+			return graphType != null ? System.Activator.CreateInstance(graphType) as GraphEditor : NoneGraph.instance;
+		}
+
+		/// <summary>
+		/// The graph editor of the focused window. Kept for compatibility; internal code uses uNodeEditor.graphEditor.
+		/// </summary>
+		public static GraphEditor nodeGraph {
+			get {
+				return uNodeEditor.window != null ? uNodeEditor.window.graphEditor : null;
 			}
 		}
 
 		private static class Cached {
-			public static GraphEditor nodeGraph;
 			public static EditorTheme editorTheme;
 			public static Dictionary<Type, Color> colorMap = new Dictionary<Type, Color>();
 			public static Dictionary<Type, Texture> iconMap = new Dictionary<Type, Texture>();
@@ -881,8 +877,7 @@ Recommended value is between 10-100."), preferenceData.maxReloadMilis);
 		public static void ReloadTheme() {
 			OnThemeChanged();
 			Cached.editorTheme = null;
-			nodeGraph.OnDisable();
-			Cached.nodeGraph = null;
+			uNodeEditor.ReloadThemeAllWindows();
 		}
 
 		private static void OnThemeChanged() {

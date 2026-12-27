@@ -6,7 +6,7 @@ namespace MaxyGames.UNode.Editors {
 		[MenuItem("Tools/uNode/Welcome", false, 5000000)]
 		public static void ShowWindow() {
 			WelcomeWindow window = GetWindow<WelcomeWindow>(true);
-			window.minSize = new Vector2(500, 450);
+			window.minSize = new Vector2(500, 520);
 			window.maxSize = window.minSize;
 			window.titleContent = new GUIContent("Welcome to uNode");
 			window.Show();
@@ -57,8 +57,21 @@ namespace MaxyGames.UNode.Editors {
 			switch(page) {
 				case "welcome":
 					DrawLink(gettingStartedIcon,
+						"Start Here",
+						"Create a new graph from a template in three steps.",
+						() => {
+							page = "quickstart";
+						});
+					DrawLink(addOnsAddIcon,
+						"Create New Graph",
+						"Open the graph creator (templates included).",
+						() => {
+							GraphCreatorWindow.ShowWindow();
+							Close();
+						});
+					DrawLink(downloadIcon,
 						"Getting Started",
-						"Links to samples, tutorials, forums etc.",
+						"Samples, tutorials, forums and more.",
 						() => {
 							page = "learn";
 						});
@@ -75,9 +88,38 @@ namespace MaxyGames.UNode.Editors {
 							About.ShowWindow();
 						});
 					break;
+				case "quickstart":
+					GUILayout.BeginHorizontal();
+					GUILayout.Space(60);
+					GUILayout.BeginVertical();
+					GUILayout.Label("Your first graph in three steps", EditorStyles.boldLabel);
+					GUILayout.Space(4);
+					GUILayout.Label("1. Click 'Create New Graph...' and pick a graph type (for example C# Script/MonoBehaviour).", labelWithWordWrap);
+					GUILayout.Label("2. Set Starter Template to 'Hello World' and click Save.", labelWithWordWrap);
+					GUILayout.Label("3. Press F10 to compile, then press Play to run it.", labelWithWordWrap);
+					GUILayout.Space(8);
+					GUILayout.Label("Tip: Space opens the node menu, F opens the graph frame, F2 renames, and the Error Check window (Tools > uNode > Error Check) lists problems you can double-click to jump to.", labelWithWordWrap);
+					GUILayout.Space(12);
+					if(GUILayout.Button("Create New Graph...")) {
+						GraphCreatorWindow.ShowWindow();
+						Close();
+					}
+					GUILayout.Space(4);
+					if(GUILayout.Button("Add Sample Scenes to Project")) {
+						AddSamplesToProject();
+					}
+					GUILayout.EndVertical();
+					GUILayout.EndHorizontal();
+					break;
 				case "learn":
 					DrawLink(downloadIcon,
-						"Samples",
+						"Add Sample Scenes to Project",
+						"Copy the bundled samples into Assets/uNodeSamples so you can open them.",
+						() => {
+							AddSamplesToProject();
+						});
+					DrawLink(downloadIcon,
+						"Samples Online",
 						"Download sample scenes and complete projects.",
 						() => {
 							Application.OpenURL("http://maxygames.com/docs/unode-tutorial/examples/");
@@ -147,6 +189,25 @@ namespace MaxyGames.UNode.Editors {
 				}
 				GUILayout.Space(10);
 				GUILayout.EndHorizontal();
+			}
+		}
+
+		private static void AddSamplesToProject() {
+			const string source = "Assets/uNode/Samples~";
+			const string destination = "Assets/uNodeSamples";
+			if(!System.IO.Directory.Exists(source)) {
+				uNodeEditorUtility.DisplayMessage("Samples", "The bundled samples folder could not be found at " + source);
+				return;
+			}
+			if(System.IO.Directory.Exists(destination)) {
+				uNodeEditorUtility.DisplayMessage("Samples", "Samples are already in the project at " + destination);
+				EditorUtility.RevealInFinder(destination);
+				return;
+			}
+			if(EditorUtility.DisplayDialog("Add Samples", "Copy the bundled sample scenes and graphs to '" + destination + "'?", "Copy", "Cancel")) {
+				FileUtil.CopyFileOrDirectory(source, destination);
+				AssetDatabase.Refresh();
+				EditorUtility.RevealInFinder(destination);
 			}
 		}
 

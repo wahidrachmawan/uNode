@@ -594,7 +594,7 @@ namespace MaxyGames.UNode.Editors {
 						node.Register();
 						node.input.ConnectToAsProxy(port);
 						node.output.ConnectTo(input);
-						graphEditor.ReloadView();
+						graphEditor.Refresh();
 					});
 				}, 
 					"@Ports", 

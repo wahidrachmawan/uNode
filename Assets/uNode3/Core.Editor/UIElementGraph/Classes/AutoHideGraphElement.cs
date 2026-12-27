@@ -75,6 +75,7 @@ namespace MaxyGames.UNode.Editors {
 		/// <param name="edgeViews"></param>
 		public static void UpdateVisibility(UGraphView graphView, IEnumerable<UNodeView> nodeViews, IEnumerable<EdgeView> edgeViews) {
 			UnityEngine.Profiling.Profiler.BeginSample("Update Element Visibility");
+			graphView.HydrateDeferredNodesInViewport();
 			Rect contentRect = graphView.layout;
 			HashSet<NodeView> visibleNodes = new HashSet<NodeView>();
 			System.Action postAction = null;

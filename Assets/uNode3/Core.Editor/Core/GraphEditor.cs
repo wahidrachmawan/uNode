@@ -22,7 +22,10 @@ namespace MaxyGames.UNode.Editors {
 		/// Refresh opened graph.
 		/// </summary>
 		public static void RefreshOpenedGraph() {
-			if(openedGraph != null) {
+			if(uNodeEditor.openWindows.Count > 0) {
+				uNodeEditor.RefreshEditor(false);
+			}
+			else if(openedGraph != null) {
 				openedGraph.Refresh();
 			}
 		}
@@ -51,7 +54,7 @@ namespace MaxyGames.UNode.Editors {
 			uNodeThreadUtility.ExecuteOnce(() => {
 				window?.EditorSelectionChanged();
 				OnSelectionChanged();
-			}, "[GRAPH_SELECTION_CHANGED]");
+			}, "[GRAPH_SELECTION_CHANGED]:" + GetHashCode());
 		}
 
 		public void GUIChanged() {
