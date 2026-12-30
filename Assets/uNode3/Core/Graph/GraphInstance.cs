@@ -316,6 +316,9 @@ namespace MaxyGames.UNode {
 		#region Delegates
 		private Dictionary<Function, Delegate> delegate_maps;
 		internal Delegate GetDelegate(Function function) {
+			if(function.genericParameters != null && function.genericParameters.Length > 0) {
+				throw new NotSupportedException($"Cannot create delegate for generic function: {function.name}. Generic function delegates are not supported.");
+			}
 			if(delegate_maps == null)
 				delegate_maps = new();
 			if(delegate_maps.TryGetValue(function, out var result) == false) {

@@ -27,6 +27,28 @@ namespace MaxyGames.UNode.Editors {
 		public virtual string name => portValue.name;
 		public virtual string title => portValue.title;
 		public virtual string tooltip => portType?.PrettyName(true) ?? string.Empty;
+		/// <summary>
+		/// The help text shown when hovering the port. Prefers the authored port tooltip and falls back to flow/type descriptions.
+		/// </summary>
+		public virtual string helpText {
+			get {
+				var port = portValue;
+				if(port != null && !string.IsNullOrEmpty(port.tooltip)) {
+					return port.tooltip.Trim();
+				}
+				if(isFlow) {
+					var node = port != null ? port.node : null;
+					if(IsInput) {
+						return node != null && ReferenceEquals(node.primaryFlowInput, port) ? "Input flow to execute this node" : "Flow input";
+					}
+					return node != null && ReferenceEquals(node.primaryFlowOutput, port) ? "Flow to execute on finish" : "Flow output";
+				}
+				if(IsOutput && port != null && port.node != null && ReferenceEquals(port.node.primaryValueOutput, port)) {
+					return "The result value";
+				}
+				return tooltip;
+			}
+		}
 		public virtual object defaultValue => null;
 		public abstract Type portType { get; }
 		public abstract bool isFlow { get; }

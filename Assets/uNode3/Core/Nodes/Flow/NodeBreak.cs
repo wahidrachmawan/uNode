@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Jump", "Break", hasFlowInput = true)]
+	[Description("Exit the current loop immediately.")]
 	public class NodeBreak : Node {
 		public FlowInput enter { get; set; }
 

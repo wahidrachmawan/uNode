@@ -31,6 +31,8 @@ namespace MaxyGames.UNode {
 			this.target = target;
 		}
 
+		protected override IScriptGraphType GetScriptGraphType() => target as IScriptGraphType;
+
 		public override string Name {
 			get {
 				return target.GetGraphName();
@@ -50,6 +52,14 @@ namespace MaxyGames.UNode {
 					return scriptGraphType.ScriptTypeData.scriptGraph.Namespace;
 				}
 				return string.Empty;
+			}
+		}
+
+		public override string FullName {
+			get {
+				if(target is IScriptGraphType scriptType && scriptType.IsNested())
+					return scriptType.GetReflectionFullName();
+				return base.FullName;
 			}
 		}
 
@@ -172,6 +182,7 @@ namespace MaxyGames.UNode {
 					m_runtimeFields[m.id] = value;
 					members.Add(value);
 				}
+				ScriptTypeNesting.AddEnclosingStaticFields(target as IScriptGraphType, members);
 				fields = members;
 			}
 			else {
@@ -190,6 +201,7 @@ namespace MaxyGames.UNode {
 						members.Add(value);
 					}
 				}
+				ScriptTypeNesting.AddEnclosingStaticFields(target as IScriptGraphType, members);
 				fields = members;
 			}
 		}
@@ -207,6 +219,7 @@ namespace MaxyGames.UNode {
 						members.Add(value);
 					}
 				}
+				ScriptTypeNesting.AddEnclosingStaticProperties(target as IScriptGraphType, members);
 				properties = members;
 			}
 			else {
@@ -225,6 +238,7 @@ namespace MaxyGames.UNode {
 						members.Add(value);
 					}
 				}
+				ScriptTypeNesting.AddEnclosingStaticProperties(target as IScriptGraphType, members);
 				properties = members;
 			}
 		}
@@ -242,6 +256,7 @@ namespace MaxyGames.UNode {
 						members.Add(value);
 					}
 				}
+				ScriptTypeNesting.AddEnclosingStaticMethods(target as IScriptGraphType, members);
 				methods = members;
 			}
 			else {
@@ -260,6 +275,7 @@ namespace MaxyGames.UNode {
 						members.Add(value);
 					}
 				}
+				ScriptTypeNesting.AddEnclosingStaticMethods(target as IScriptGraphType, members);
 				methods = members;
 			}
 		}
@@ -283,7 +299,8 @@ namespace MaxyGames.UNode {
 			var fields = ReflectionUtils.GetFieldCandidates(this.fields, bindingAttr, this);
 			var properties = ReflectionUtils.GetPropertyCandidates(this.properties, bindingAttr, this);
 			var methods = ReflectionUtils.GetMethodCandidates(this.methods, bindingAttr, this);
-			var members = new MemberInfo[constructors.Count + fields.Count + properties.Count + methods.Count];
+			var nestedTypes = GetNestedTypes(bindingAttr);
+			var members = new MemberInfo[constructors.Count + fields.Count + properties.Count + methods.Count + nestedTypes.Length];
 			for(int i = 0; i < constructors.Count; i++) {
 				members[i] = constructors[i];
 			}
@@ -300,6 +317,9 @@ namespace MaxyGames.UNode {
 				members[i + idx] = methods[i];
 			}
 			idx += methods.Count;
+			for(int i = 0; i < nestedTypes.Length; i++) {
+				members[i + idx] = nestedTypes[i];
+			}
 			return members;
 		}
 
@@ -551,11 +571,21 @@ namespace MaxyGames.UNode {
 			}
 		}
 
+		public override string FullName {
+			get {
+				if(target is IScriptGraphType scriptType && scriptType.IsNested())
+					return scriptType.GetReflectionFullName();
+				return base.FullName;
+			}
+		}
+
 		public override bool IsEnum => true;
 
 		public RuntimeNativeEnum(EnumScript target) {
 			this.target = target;
 		}
+
+		protected override IScriptGraphType GetScriptGraphType() => target;
 
 		public override FieldInfo GetField(string name, BindingFlags bindingAttr) {
 			return typeof(Enum).GetField(name, bindingAttr);

@@ -132,7 +132,8 @@ namespace MaxyGames.UNode {
 						//}
 						foreach(var typeData in data.ScriptGraph.TypeList) {
 							if(typeData is IScriptGraphType scriptGraphType) {
-								var type = scriptGraphType.TypeName.ToType(false);
+								var typeName = scriptGraphType.IsNested() ? scriptGraphType.GetReflectionFullName() : scriptGraphType.TypeName;
+								var type = typeName.ToType(false);
 								if(type != null) {
 									m_nativeGraphTypes.Add(type);
 									continue;

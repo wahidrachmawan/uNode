@@ -163,7 +163,7 @@ namespace MaxyGames.UNode.Editors {
 		public static RuntimeType GetOrCreatePartialType(IGraph self, RuntimeType own) {
 			if(m_buildingRuntimeTypes || self == null)
 				return null;
-			var fullName = self.GetFullGraphName();
+			var fullName = self.GetReflectionTypeName();
 			if(string.IsNullOrEmpty(fullName))
 				return null;
 			if(m_partialTypes.TryGetValue(fullName, out var existing)) {

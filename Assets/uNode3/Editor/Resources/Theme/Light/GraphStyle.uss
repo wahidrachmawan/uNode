@@ -2,13 +2,6 @@
     background-color: rgb(141, 141, 141);
 }
 
-.graphView > GridBackground {
-    --grid-background-color: rgba(0, 0, 0, 0);
-    --spacing: 20;
-    --line-color: rgba(118, 118, 118, 0.84);
-    --thick-line-color: rgba(83, 83, 83, 0.84);
-}
-
 RegionNodeView {
     --region-body-transparent: 0.2;
     --region-title-transparent: 0.4;

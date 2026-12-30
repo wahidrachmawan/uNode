@@ -36,6 +36,7 @@ namespace MaxyGames.UNode.Editors {
 							object str = EditorGUILayout.TextField(obj as string);
 							if(obj != str) {
 								obj = str;
+								RegisterUndo("Rename sticky note");
 								node.name = obj as string;
 								uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
 							}
@@ -50,6 +51,7 @@ namespace MaxyGames.UNode.Editors {
 							object str = EditorGUILayout.TextArea(obj as string);
 							if(obj != str) {
 								obj = str;
+								RegisterUndo("Edit sticky note");
 								node.comment = obj as string;
 								uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
 							}
@@ -63,6 +65,10 @@ namespace MaxyGames.UNode.Editors {
 			SetPosition(targetNode.position);
 			RefreshPorts();
 			UpdateUI();
+		}
+
+		public void OnStartResize() {
+			RegisterUndo("Resize sticky note");
 		}
 
 		public void OnResized() {

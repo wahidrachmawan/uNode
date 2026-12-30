@@ -12,9 +12,10 @@ namespace MaxyGames.UNode.Editors.Control {
 			var attributes = settings.attributes;
 			ValidateValue(ref value, settings != null ? settings.nullable : false);
 			var fieldValue = value as SerializedType;
+			object targetObject = uNodeGUIUtility.GetSafeTargetObject(settings?.parentValue) ?? uNodeGUIUtility.GetSafeTargetObject(settings?.unityObject);
 			uNodeGUIUtility.EditType(position, fieldValue, label, (type) => {
 				onChanged(new SerializedType(type));
-			}, ReflectionUtils.GetAttribute<FilterAttribute>(attributes), settings.unityObject);
+			}, ReflectionUtils.GetAttribute<FilterAttribute>(attributes), targetObject);
 		}
 	}
 }

@@ -67,6 +67,11 @@ namespace MaxyGames.UNode {
 				return accessor.InvokeFunction(instance, name, parameters, values);
 			}
 
+			public static object InvokeFunction(object instance, string name, Type[] genericArguments, Type[] parameters, object[] values) {
+				var accessor = ObjectAccessor.GetInstance(instance.GetType());
+				return accessor.InvokeFunction(instance, name, genericArguments, parameters, values);
+			}
+
 			public static object InvokeFunctionByID(object obj, string graphID, int functionID, object[] values) {
 				if(values != null) {
 					for(int i = 0; i < values.Length; i++) {
@@ -86,6 +91,49 @@ namespace MaxyGames.UNode {
 				}
 				return InvokeFunction(obj, func.name, func.ParameterTypes, values);
 			}
+		}
+
+		internal static MethodInfo FindGenericMethod(Type type, string name, Type[] genericArguments, Type[] parameters) {
+			int genericCount = genericArguments != null ? genericArguments.Length : 0;
+			var allMethods = type.GetMethods();
+			for(int i = 0; i < allMethods.Length; i++) {
+				var method = allMethods[i];
+				if(method.Name != name) continue;
+				if(method.IsGenericMethodDefinition) {
+					if(method.GetGenericArguments().Length != genericCount) continue;
+				}
+				else if(genericCount > 0) continue;
+				var param = method.GetParameters();
+				if(param.Length != (parameters != null ? parameters.Length : 0)) continue;
+				bool match = true;
+				for(int y = 0; y < param.Length; y++) {
+					var pType = param[y].ParameterType;
+					if(pType.IsGenericParameter) continue;
+					if(parameters != null && parameters[y] != null && pType != parameters[y] && !pType.IsAssignableFrom(parameters[y])) {
+						bool genericMatch = false;
+						if(pType.ContainsGenericParameters) {
+							var argType = parameters[y];
+							if(argType is GenericParameterType) {
+								genericMatch = true;
+							}
+							else if(pType.IsArray && argType.IsArray) {
+								genericMatch = true;
+							}
+							else if(pType.IsGenericType && argType.IsGenericType && pType.GetGenericTypeDefinition() == argType.GetGenericTypeDefinition()) {
+								genericMatch = true;
+							}
+						}
+						if(!genericMatch) {
+							match = false;
+							break;
+						}
+					}
+				}
+				if(match) {
+					return method;
+				}
+			}
+			return null;
 		}
 
 		internal sealed class ObjectAccessor {
@@ -364,6 +412,28 @@ namespace MaxyGames.UNode {
 				}
 			}
 
+			public object InvokeFunction(object instance, string name, Type[] genericArguments, Type[] parameters, object[] values) {
+				if(values != null) {
+					for(int i = 0; i < values.Length; i++) {
+						values[i] = uNodeHelper.GetActualRuntimeValue(values[i]);
+					}
+				}
+				MethodInfo func = uNodeHelper.FindGenericMethod(instance.GetType(), name, genericArguments, parameters);
+				if(func == null) {
+					throw new Exception($"Function with name:{name} not found from type {instance.GetType().FullName}." +
+						"\nIt may because of outdated generated script, try to generate the script again.");
+				}
+				if(func.IsGenericMethodDefinition) {
+					func = func.MakeGenericMethod(genericArguments);
+				}
+				try {
+					return func.InvokeOptimized(instance, values);
+				}
+				catch(Exception ex) {
+					throw new Exception($"Error on invoking function: '{name}'\nErrors:{ex.ToString()}", ex);
+				}
+			}
+
 			public object InvokeFunction(object instance, string name, Type[] parameters, object[] values) {
 				if(methods.TryGetValue(new MethodSignature(name, parameters), out var func) == false) {
 					if(parameters == null) {
@@ -575,6 +645,10 @@ namespace MaxyGames.UNode {
 
 			public static object InvokeFunction(object instance, string name, Type[] parameters, object[] values) {
 				return m_instance.InvokeFunction(instance, name, parameters, values);
+			}
+
+			public static object InvokeFunction(object instance, string name, Type[] genericArguments, Type[] parameters, object[] values) {
+				return m_instance.InvokeFunction(instance, name, genericArguments, parameters, values);
 			}
 			#endregion
 			#region ByID
@@ -815,6 +889,29 @@ namespace MaxyGames.UNode {
 			}
 			if(func == null) {
 				throw new Exception($"Function with name:{name} not found from graph {obj.OriginalGraph}.");
+			}
+			return func.InvokeOptimized(obj, values);
+		}
+
+		public static object InvokeFunction(IInstancedGraph obj, string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			if(values != null) {
+				for(int i = 0; i < values.Length; i++) {
+					values[i] = uNodeHelper.GetActualRuntimeValue(values[i]);
+				}
+			}
+			if(obj.Instance != null) {
+				var data = obj.OriginalGraph.GetFunction(name, genericArguments != null ? genericArguments.Length : 0, parameters);
+				if(data != null) {
+					return data.Invoke(obj.Instance, genericArguments, values);
+				}
+			}
+			Type targetType = obj.Instance != null ? obj.GraphType : obj.GetType();
+			MethodInfo func = FindGenericMethod(targetType, name, genericArguments, parameters);
+			if(func == null) {
+				throw new Exception($"Function with name:{name} not found from graph {obj.OriginalGraph}.");
+			}
+			if(func.IsGenericMethodDefinition) {
+				func = func.MakeGenericMethod(genericArguments);
 			}
 			return func.InvokeOptimized(obj, values);
 		}

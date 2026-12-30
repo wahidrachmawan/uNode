@@ -166,7 +166,9 @@ namespace MaxyGames.UNode.Editors {
 				entry.UseManual = EditorGUILayout.ToggleLeft("Enter target type manually", entry.UseManual);
 
 				if(entry.UseManual) {
-					entry.ManualClass = EditorGUILayout.TextField("Full type name (Namespace.Class)", entry.ManualClass);
+					entry.ManualClass = DrawTypeCompletionField("Full type name (Namespace.Class)", entry.ManualClass, type => {
+						entry.ManualClass = GetDottedFullName(type);
+					});
 				}
 				else {
 					uNodeGUIUtility.EditType(entry.serializedType, new GUIContent("Replace with"), type => {
@@ -191,12 +193,18 @@ namespace MaxyGames.UNode.Editors {
 
 				if(entry.UseManual) {
 					if(entry.Key.Format == TypeRefFormat.SerializeReferenceYaml) {
-						entry.ManualClass = EditorGUILayout.TextField("Class", entry.ManualClass);
-						entry.ManualNs = EditorGUILayout.TextField("Namespace", entry.ManualNs);
+						entry.ManualClass = DrawTypeCompletionField("Class", entry.ManualClass, type => {
+							entry.ManualClass = type.Name;
+							entry.ManualNs = type.Namespace ?? string.Empty;
+							entry.ManualAsm = type.Assembly.GetName().Name;
+						});
+						entry.ManualNs = DrawNamespaceCompletionField("Namespace", entry.ManualNs, result => entry.ManualNs = result);
 						entry.ManualAsm = EditorGUILayout.TextField("Assembly", entry.ManualAsm);
 					}
 					else {
-						entry.ManualClass = EditorGUILayout.TextField("Full type name (Namespace.Class)", entry.ManualClass);
+						entry.ManualClass = DrawTypeCompletionField("Full type name (Namespace.Class)", entry.ManualClass, type => {
+							entry.ManualClass = GetDottedFullName(type);
+						});
 					}
 				}
 				else {
@@ -206,6 +214,30 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			EditorGUILayout.Space(4);
+		}
+
+		private static string GetDottedFullName(Type type) {
+			return AutoCompleteIntegration.GetTypeCompletionText(type) ?? type.FullName ?? type.Name;
+		}
+
+		private static string DrawTypeCompletionField(string label, string value, Action<Type> onSelected) {
+			using(new EditorGUILayout.HorizontalScope()) {
+				value = EditorGUILayout.TextField(label, value);
+				Rect acRect = GUILayoutUtility.GetRect(24, EditorGUIUtility.singleLineHeight, GUILayout.ExpandWidth(false));
+				if(GUI.Button(acRect, new GUIContent("AC", "Auto Complete Type..."))) {
+					AutoCompleteIntegration.OpenTypePicker(uNodeGUIUtility.GUIToScreenRect(acRect), null, onSelected);
+				}
+			}
+			return value;
+		}
+
+		private static string DrawNamespaceCompletionField(string label, string value, Action<string> onApply) {
+			using(new EditorGUILayout.HorizontalScope()) {
+				value = EditorGUILayout.TextField(label, value);
+				Rect acRect = GUILayoutUtility.GetRect(24, EditorGUIUtility.singleLineHeight, GUILayout.ExpandWidth(false));
+				AutoCompleteIntegration.AutoCompleteButton(acRect, value, onApply, AutoCompleteIntegration.ForNamespace());
+			}
+			return value;
 		}
 
 		private void ResetScan() {

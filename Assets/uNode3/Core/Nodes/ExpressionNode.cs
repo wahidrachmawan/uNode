@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Data", "Expression", icon = typeof(TypeIcons.FormulaIcon))]
+	[Description("Evaluate a C# expression using the graph's values and produce a typed result.")]
 	public class ExpressionNode : ValueNode {
 		public class InputData {
 			public string name;

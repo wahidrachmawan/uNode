@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Flow", "Validation", order = -1)]
+	[Description("Validate the attached nodes and choose a flow based on whether the validation succeeds.")]
 	public class NodeValidation : FlowNode, IStackedNode {
 		[HideInInspector]
 		public BlockData data = new BlockData();

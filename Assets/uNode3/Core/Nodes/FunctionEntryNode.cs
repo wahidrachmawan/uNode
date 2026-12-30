@@ -21,6 +21,13 @@ namespace MaxyGames.UNode.Nodes {
 			}
 		}
 
+		public override string GetTitle() {
+			if(container is Function function && function.genericParameters != null && function.genericParameters.Length > 0) {
+				return function.GetDisplayNameWithGenericParameters();
+			}
+			return base.GetTitle();
+		}
+
 		public override void CheckError(ErrorAnalyzer analizer) {
 			base.CheckError(analizer);
 			if (container != null && container.Entry != this) {

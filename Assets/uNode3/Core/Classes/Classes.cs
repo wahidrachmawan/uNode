@@ -813,6 +813,7 @@ namespace MaxyGames.UNode {
 					case SerializedTypeKind.Native:
 						return !string.IsNullOrEmpty(serializedString);
 					case SerializedTypeKind.Runtime:
+					case SerializedTypeKind.GenericParameter:
 						return serializedBytes != null && serializedBytes.Length > 0;
 				}
 				return false;
@@ -826,6 +827,8 @@ namespace MaxyGames.UNode {
 						return type == null;
 					case SerializedTypeKind.Runtime:
 						return type == null || type is MissingType;
+					case SerializedTypeKind.GenericParameter:
+						return type == null;
 				}
 				return false;
 			}
@@ -846,8 +849,15 @@ namespace MaxyGames.UNode {
 						break;
 					case SerializedTypeKind.Runtime:
 						if(_type == null || _type.Equals(null)) {
-							var data = SerializerUtility.Deserialize<TypeData>(serializedBytes, references);
-							_type = MemberDataUtility.GetParameterType(data, throwError: false);
+							_type = MemberDataUtility.GetParameterType(DeserializeTypeData(), throwError: false, preferGenericParameter: true);
+						}
+						break;
+					case SerializedTypeKind.GenericParameter:
+						if(_type == null || _type.Equals(null)) {
+							var data = DeserializeTypeData();
+							if(data != null) {
+								_type = MemberDataUtility.GetGenericParameterType(data);
+							}
 						}
 						break;
 					case SerializedTypeKind.None:
@@ -859,6 +869,11 @@ namespace MaxyGames.UNode {
 				_type = value;
 				if(value == null) {
 					kind = SerializedTypeKind.None;
+				}
+				else if(value is GenericParameterType || (value.IsArray && value.GetElementType() is GenericParameterType)) {
+					kind = SerializedTypeKind.GenericParameter;
+					serializedString = string.Empty;
+					serializedBytes = SerializerUtility.Serialize(MemberDataUtility.GetTypeData(value), out references);
 				}
 				else if(value is RuntimeType) {
 					kind = SerializedTypeKind.Runtime;
@@ -891,13 +906,171 @@ namespace MaxyGames.UNode {
 
 		public SerializedTypeKind typeKind => kind;
 
+		public TypeData DeserializeTypeData() {
+			if(serializedBytes == null || serializedBytes.Length == 0) {
+				return null;
+			}
+			return SerializerUtility.Deserialize<TypeData>(serializedBytes, references);
+		}
+
+		private bool TryDeserializeTypeData(out TypeData data) {
+			data = null;
+			if(kind != SerializedTypeKind.Runtime && kind != SerializedTypeKind.GenericParameter) {
+				return false;
+			}
+			if(serializedBytes == null || serializedBytes.Length == 0) {
+				return false;
+			}
+			data = SerializerUtility.Deserialize<TypeData>(serializedBytes, references);
+			return data != null;
+		}
+
+		/// <summary>
+		/// Create a SerializedType of Runtime kind from a TypeData.
+		/// </summary>
+		public static SerializedType FromTypeData(TypeData data) {
+			var result = new SerializedType();
+			if(data == null) {
+				return result;
+			}
+			result.kind = SerializedTypeKind.Runtime;
+			result.serializedString = string.Empty;
+			result.serializedBytes = SerializerUtility.Serialize(data, out result.references);
+			return result;
+		}
+
+		/// <summary>
+		/// Returns true when the serialized TypeData contains a generic parameter reference (e.g. T or List&lt;T&gt;).
+		/// </summary>
+		public bool HasGenericParameterReference() {
+			if(!TryDeserializeTypeData(out var data)) {
+				return false;
+			}
+			bool found = false;
+			MemberDataUtility.ReflectGenericData(data, d => {
+				if(!string.IsNullOrEmpty(d.name) && (d.name[0] == '$' || d.name[0] == '#')) {
+					found = true;
+				}
+			});
+			return found;
+		}
+
+		/// <summary>
+		/// Append an array suffix to the type represented by this SerializedType (e.g. T -> T[], List&lt;T&gt; -> List&lt;T&gt;[]).
+		/// </summary>
+		public void AppendArraySuffix() {
+			if(!TryDeserializeTypeData(out var data)) {
+				return;
+			}
+			data.name += "[]";
+			serializedBytes = SerializerUtility.Serialize(data, out references);
+			_type = null;
+		}
+
+		/// <summary>
+		/// Remap references stored inside the serialized TypeData (e.g. FunctionRef for generic parameters).
+		/// Returns true when any reference was changed.
+		/// </summary>
+		public bool RemapTypeDataReference(Func<BaseReference, BaseReference> remap) {
+			if(remap == null || !TryDeserializeTypeData(out var data)) {
+				return false;
+			}
+			bool changed = false;
+			MemberDataUtility.ReflectGenericData(data, d => {
+				if(d.reference != null) {
+					var newReference = remap(d.reference);
+					if(newReference != null && !ReferenceEquals(newReference, d.reference)) {
+						d.reference = newReference;
+						changed = true;
+					}
+				}
+			});
+			if(changed) {
+				serializedBytes = SerializerUtility.Serialize(data, out references);
+				_type = null;
+			}
+			return changed;
+		}
+
+		/// <summary>
+		/// Returns true when the serialized TypeData references the given generic parameter.
+		/// </summary>
+		public bool HasGenericParameterReference(Function function, string name) {
+			if(function == null || string.IsNullOrEmpty(name) || !TryDeserializeTypeData(out var data)) {
+				return false;
+			}
+			bool found = false;
+			MemberDataUtility.ReflectGenericData(data, d => {
+				if(found || !MemberDataUtility.TryParseGenericParameterName(d.name, out string n, out _)) {
+					return;
+				}
+				if(n == name && d.reference is FunctionRef functionRef && functionRef.reference == function) {
+					found = true;
+				}
+			});
+			return found;
+		}
+
+		/// <summary>
+		/// Rename a generic parameter reference stored inside the serialized TypeData.
+		/// Returns true when any reference was changed.
+		/// </summary>
+		public bool RenameGenericParameterReference(Function function, string oldName, string newName) {
+			if(function == null || string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || oldName == newName || !TryDeserializeTypeData(out var data)) {
+				return false;
+			}
+			bool changed = false;
+			MemberDataUtility.ReflectGenericData(data, d => {
+				if(MemberDataUtility.TryParseGenericParameterName(d.name, out string n, out _) &&
+					n == oldName && d.reference is FunctionRef functionRef && functionRef.reference == function) {
+					d.name = "$" + newName + d.name.Substring(1 + oldName.Length);
+					changed = true;
+				}
+			});
+			if(changed) {
+				serializedBytes = SerializerUtility.Serialize(data, out references);
+				_type = null;
+			}
+			return changed;
+		}
+
+		/// <summary>
+		/// Replace generic parameter references with their constraint type (or object).
+		/// Returns true when the type was changed.
+		/// </summary>
+		public bool ResolveGenericParameterToConstraint() {
+			if(!TryDeserializeTypeData(out var data)) {
+				return false;
+			}
+			if(kind == SerializedTypeKind.GenericParameter) {
+				Type resolved = null;
+				if(MemberDataUtility.TryParseGenericParameterName(data.name, out string n, out int array)) {
+					var genericData = MemberDataUtility.FindGenericData(n, data.reference);
+					resolved = MemberDataUtility.ResolveGenericConstraintType(genericData != null ? genericData.value : typeof(object));
+					while(array > 0) {
+						resolved = ReflectionUtils.MakeArrayType(resolved);
+						array--;
+					}
+				}
+				this.type = resolved ?? typeof(object);
+				return true;
+			}
+			bool changed = MemberDataUtility.ResolveGenericTypeDataToConstraint(data);
+			if(changed) {
+				serializedBytes = SerializerUtility.Serialize(data, out references);
+				_type = null;
+			}
+			return changed;
+		}
+
 		public string typeName {
 			get {
 				switch(kind) {
 					case SerializedTypeKind.Native:
 						return serializedString;
 					case SerializedTypeKind.Runtime:
-						return MemberDataUtility.GetParameterName(SerializerUtility.Deserialize<TypeData>(serializedBytes, references), null);
+					case SerializedTypeKind.GenericParameter:
+						return MemberDataUtility.GetParameterName(DeserializeTypeData(), null);
 				}
 				return "None";
 			}
@@ -909,6 +1082,7 @@ namespace MaxyGames.UNode {
 					case SerializedTypeKind.Native:
 						return type?.PrettyName() ?? serializedString;
 					case SerializedTypeKind.Runtime:
+					case SerializedTypeKind.GenericParameter:
 						return typeName;
 				}
 				return "None";
@@ -969,6 +1143,8 @@ namespace MaxyGames.UNode {
 					return serializedString;
 				case SerializedTypeKind.Runtime:
 					return "Runtime Type";
+				case SerializedTypeKind.GenericParameter:
+					return typeName;
 			}
 			return base.ToString();
 		}
@@ -1429,17 +1605,53 @@ namespace MaxyGames.UNode {
 	public class GenericParameterData {
 		public string name;
 		public SerializedType typeConstraint;
+		public bool classConstraint;
+		public bool structConstraint;
+		public bool newConstraint;
+
+		[NonSerialized]
+		private Function _owner;
+		[NonSerialized]
+		private GenericParameterType _genericType;
+
+		/// <summary>
+		/// The function that owns this generic parameter.
+		/// </summary>
+		public Function owner {
+			get => _owner;
+			set {
+				_owner = value;
+				if(_genericType != null && _genericType.owner != value) {
+					_genericType = null;
+				}
+			}
+		}
+
+		/// <summary>
+		/// The runtime type that represents this generic parameter (e.g. T).
+		/// </summary>
+		public GenericParameterType genericType {
+			get {
+				if(_genericType == null) {
+					_genericType = new GenericParameterType(this, _owner);
+				}
+				return _genericType;
+			}
+		}
 
 		private Type _value;
 		public Type value {
 			get {
-				if(_value == null) {
-					if(typeConstraint != null) {
-						return typeConstraint.type;
-					}
-					return typeof(System.Object);
+				if(_value != null) {
+					return _value;
 				}
-				return _value;
+				if(typeConstraint != null && typeConstraint.isAssigned) {
+					var constraint = typeConstraint.type;
+					if(constraint != null) {
+						return constraint;
+					}
+				}
+				return typeof(object);
 			}
 			set {
 				_value = value;
@@ -1450,6 +1662,183 @@ namespace MaxyGames.UNode {
 		}
 		public GenericParameterData(string name) {
 			this.name = name;
+		}
+
+		/// <summary>
+		/// Validate whether the given concrete type satisfies this generic parameter's constraints.
+		/// </summary>
+		public bool IsValidTypeArgument(Type type) {
+			if(type == null) {
+				return false;
+			}
+			if(type is GenericParameterType genericParameterType) {
+				var gp = genericParameterType.parameter;
+				if(gp == null) {
+					return false;
+				}
+				if(structConstraint && !gp.structConstraint) {
+					return false;
+				}
+				if(classConstraint && !gp.classConstraint) {
+					var gpConstraint = gp.typeConstraint != null && gp.typeConstraint.isAssigned ? gp.typeConstraint.type : null;
+					if(gpConstraint == null || gpConstraint == typeof(object) || gpConstraint.IsValueType || gpConstraint.IsInterface) {
+						return false;
+					}
+				}
+				if(newConstraint && !structConstraint && !gp.newConstraint && !gp.structConstraint) {
+					return false;
+				}
+				return IsTypeConstraintSatisfied(genericParameterType);
+			}
+			if(type.IsGenericParameter) {
+				return true;
+			}
+			if(structConstraint && (!type.IsValueType || Nullable.GetUnderlyingType(type) != null)) {
+				return false;
+			}
+			if(classConstraint && type.IsValueType) {
+				return false;
+			}
+			if(newConstraint && !structConstraint && !ReflectionUtils.CanCreateInstance(type)) {
+				return false;
+			}
+			return IsTypeConstraintSatisfied(type);
+		}
+
+		private bool IsTypeConstraintSatisfied(Type type) {
+			if(typeConstraint != null && typeConstraint.isAssigned) {
+				var constraint = typeConstraint.type;
+				if(constraint != null && constraint != typeof(object) && !type.IsCastableTo(constraint)) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/// <summary>
+		/// Copy generic parameter constraints from a native generic parameter type.
+		/// Returns false when the native parameter has constraints that cannot be represented.
+		/// </summary>
+		public bool CopyConstraintsFrom(Type genericParameter) {
+			if(genericParameter == null || !genericParameter.IsGenericParameter) {
+				return true;
+			}
+			var attributes = genericParameter.GenericParameterAttributes;
+			structConstraint = (attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
+			classConstraint = !structConstraint && (attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0;
+			newConstraint = !structConstraint && (attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0;
+			typeConstraint = GetSingleTypeConstraint(genericParameter, out bool unsupported);
+			return !unsupported;
+		}
+
+		public static SerializedType GetSingleTypeConstraint(Type genericParameter, out bool unsupported) {
+			unsupported = false;
+			if(genericParameter == null || !genericParameter.IsGenericParameter) {
+				return null;
+			}
+			var constraints = genericParameter.GetGenericParameterConstraints();
+			if(constraints == null) {
+				return null;
+			}
+			SerializedType result = null;
+			for(int i = 0; i < constraints.Length; i++) {
+				var constraint = constraints[i];
+				if(constraint == null || constraint == typeof(object) || constraint == typeof(ValueType)) {
+					continue;
+				}
+				if(constraint.IsGenericParameter || constraint.ContainsGenericParameters) {
+					unsupported = true;
+					continue;
+				}
+				if(result == null || !result.isAssigned) {
+					result = constraint;
+				}
+				else {
+					unsupported = true;
+				}
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Returns a message when the native generic parameter has constraints that cannot be represented, otherwise null.
+		/// </summary>
+		public static string GetUnsupportedConstraintMessage(Type genericParameter) {
+			if(genericParameter == null || !genericParameter.IsGenericParameter) {
+				return null;
+			}
+			var constraints = genericParameter.GetGenericParameterConstraints();
+			if(constraints == null) {
+				return null;
+			}
+			bool hasTypeConstraint = false;
+			for(int i = 0; i < constraints.Length; i++) {
+				var constraint = constraints[i];
+				if(constraint == null || constraint == typeof(object) || constraint == typeof(ValueType)) {
+					continue;
+				}
+				if(constraint.IsGenericParameter || constraint.ContainsGenericParameters) {
+					return $"constraint '{constraint.PrettyName()}' references a generic parameter";
+				}
+				if(hasTypeConstraint) {
+					return "multiple type constraints are not supported";
+				}
+				hasTypeConstraint = true;
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Create a generic parameter data from a native generic parameter type, copying its constraints.
+		/// </summary>
+		public static GenericParameterData CreateFrom(Type genericParameter) {
+			var result = new GenericParameterData(genericParameter != null ? genericParameter.Name : "T");
+			if(genericParameter != null) {
+				result.CopyConstraintsFrom(genericParameter);
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Substitute native generic parameters with the given replacement types.
+		/// </summary>
+		public static Type SubstituteGenericParameters(Type type, Type[] genericParameters, Type[] genericArguments) {
+			if(type == null || genericParameters == null || genericArguments == null || genericParameters.Length == 0) {
+				return type;
+			}
+			if(type.IsByRef) {
+				return SubstituteGenericParameters(type.GetElementType(), genericParameters, genericArguments).MakeByRefType();
+			}
+			if(type.IsArray) {
+				var element = SubstituteGenericParameters(type.GetElementType(), genericParameters, genericArguments);
+				if(type.GetArrayRank() == 1) {
+					return ReflectionUtils.MakeArrayType(element);
+				}
+				return element.MakeArrayType(type.GetArrayRank());
+			}
+			if(type.IsGenericParameter) {
+				for(int i = 0; i < genericParameters.Length && i < genericArguments.Length; i++) {
+					if(type == genericParameters[i]) {
+						return genericArguments[i];
+					}
+				}
+				return type;
+			}
+			if(type.IsGenericType && type.ContainsGenericParameters) {
+				var args = type.GetGenericArguments();
+				bool changed = false;
+				for(int i = 0; i < args.Length; i++) {
+					var newArg = SubstituteGenericParameters(args[i], genericParameters, genericArguments);
+					if(newArg != args[i]) {
+						args[i] = newArg;
+						changed = true;
+					}
+				}
+				if(changed) {
+					return ReflectionUtils.MakeGenericType(type.GetGenericTypeDefinition(), args);
+				}
+			}
+			return type;
 		}
 	}
 

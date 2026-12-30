@@ -209,8 +209,10 @@ MonoBehaviour:
   preferredDisplayValue: 0
   enableMinimap: 1
   minimapOpacity: 0.6
-  minimapViewportColor: {r: 1, g: 1, b: 0, a: 0.35}
-  minimapSelectedNodeColor: {r: 1, g: 1, b: 1, a: 0.5}
+  minimapViewportColor: {r: 0.106, g: 0.337, b: 0.671, a: 0.9}
+  minimapSelectedNodeColor: {r: 0.42, g: 0.68, b: 1, a: 0.95}
+  minimapViewportFillColor: {r: 0.106, g: 0.337, b: 0.671, a: 0.16}
+  minimapSearchMatchColor: {r: 1, g: 0.78, b: 0.25, a: 0.95}
   minimapType: 3
   minimapPosition:
     serializedVersion: 2

@@ -30,6 +30,7 @@ namespace MaxyGames.UNode.Editors {
 						ArrayUtility.Add(ref func.genericParameters, new GenericParameterData(genericParameter[i]));
 					}
 				}
+				func.EnsureGenericParameterOwners();
 				if(action != null) {
 					action(func);
 				}
@@ -55,6 +56,7 @@ namespace MaxyGames.UNode.Editors {
 						ArrayUtility.Add(ref func.genericParameters, new GenericParameterData(genericParameter[i]));
 					}
 				}
+				func.EnsureGenericParameterOwners();
 				if(action != null) {
 					action(func);
 				}

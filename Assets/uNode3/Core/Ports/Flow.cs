@@ -237,6 +237,14 @@ namespace MaxyGames.UNode {
 		#endregion
 
 		/// <summary>
+		/// Get the runtime type bound to a generic parameter of the currently executing function.
+		/// </summary>
+		public Type GetGenericArgument(GenericParameterData parameter) {
+			var runner = graphRunner;
+			return runner != null ? runner.GetGenericArgument(parameter) : null;
+		}
+
+		/// <summary>
 		/// Create a delegate flow, that's not disposed automatically used for work with delegates.
 		/// </summary>
 		/// <returns></returns>
@@ -425,6 +433,26 @@ namespace MaxyGames.UNode {
 				elementDatas[id] = data;
 			}
 			return data;
+		}
+
+		[NonSerialized]
+		public Type[] genericArguments;
+
+		public Type GetGenericArgument(GenericParameterData parameter) {
+			if(parameter == null || genericArguments == null)
+				return null;
+			var owner = parameter.owner;
+			if(owner == null)
+				return null;
+			var parameters = owner.genericParameters;
+			if(parameters == null)
+				return null;
+			for(int i = 0; i < parameters.Length && i < genericArguments.Length; i++) {
+				if(ReferenceEquals(parameters[i], parameter) || (parameters[i] != null && parameters[i].name == parameter.name)) {
+					return genericArguments[i];
+				}
+			}
+			return null;
 		}
 	}
 

@@ -1197,11 +1197,10 @@ namespace MaxyGames.UNode.Editors {
 					paths.Add(path);
 					var ns = script.Namespace;
 					foreach(var pair in script.classNames) {
-						if(string.IsNullOrEmpty(ns)) {
-							types.Add(pair.Value.ToType(false));
-						} else {
-							types.Add((ns + "." + pair.Value).ToType(false));
-						}
+						var typeName = pair.Key is IScriptGraphType scriptType
+							? scriptType.GetReflectionFullName(ns)
+							: ns.Add(".") + pair.Value;
+						types.Add(typeName.ToType(false));
 					}
 				}
 				var assembly = CompileFromFile(paths.ToArray());

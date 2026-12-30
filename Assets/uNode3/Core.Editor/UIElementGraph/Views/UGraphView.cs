@@ -1136,15 +1136,6 @@ namespace MaxyGames.UNode.Editors {
 				graphData.position = -contentViewContainer.resolvedStyle.translate / scale;
 			}
 			if(Mathf.Abs(scale - lastZoomLevel) > 0.01f) {
-				if(gridBackground != null) {
-					if(scale >= 0.5f) {
-						gridBackground.style.display = StyleKeyword.Null;
-					}
-					else {
-						gridBackground.style.display = DisplayStyle.None;
-					}
-				}
-
 				foreach(var node in nodeViews) {
 					if(node == null || node.isHidden) continue;
 					node.OnZoomUpdated(scale);
@@ -2538,24 +2529,7 @@ namespace MaxyGames.UNode.Editors {
 						return true;
 					}
 					if(ContainsPoint(window.rootVisualElement.ChangeCoordinatesTo(this, screenMousePosition))) {
-						IEnumerable<string> namespaces = null;
-						if(graphData.graph != null) {
-							namespaces = graphData.graph.GetUsingNamespaces();
-						}
-						AutoCompleteWindow.CreateWindow(Vector2.zero, (items) => {
-							var nodes = CompletionEvaluator.CompletionsToGraphs(CompletionEvaluator.SimplifyCompletions(items), graphData, mousePosition);
-							if(nodes != null && nodes.Count > 0) {
-								graphEditor.Refresh();
-								return true;
-							}
-							return false;
-						}, new CompletionEvaluator.CompletionSetting() {
-							owner = graphData.currentCanvas,
-							namespaces = namespaces,
-							allowExpression = true,
-							allowStatement = true,
-							allowSymbolKeyword = true,
-						}).ChangePosition(graphEditor.GetMenuPosition());
+						AutoCompleteIntegration.OpenGraphCommand(graphEditor, mousePosition);
 					}
 				}
 				return true;
@@ -2659,6 +2633,7 @@ namespace MaxyGames.UNode.Editors {
 								object str = EditorGUILayout.TextField(obj as string);
 								if(obj != str) {
 									obj = str;
+									uNodeEditorUtility.RegisterUndo(graphData.owner, "Rename node");
 									nodeObject.name = obj as string;
 									uNodeGUIUtility.GUIChanged(nodeObject, UIChangeType.Average);
 								}
@@ -2852,29 +2827,35 @@ namespace MaxyGames.UNode.Editors {
 		static readonly CustomStyleProperty<int> k_ThickLinesProperty = new CustomStyleProperty<int>("--thick-lines");
 		static readonly CustomStyleProperty<Color> k_LineColorProperty = new CustomStyleProperty<Color>("--line-color");
 		static readonly CustomStyleProperty<Color> k_ThickLineColorProperty = new CustomStyleProperty<Color>("--thick-line-color");
+		static readonly CustomStyleProperty<Color> k_DotColorProperty = new CustomStyleProperty<Color>("--dot-color");
+		static readonly CustomStyleProperty<float> k_DotSizeProperty = new CustomStyleProperty<float>("--dot-size");
 
-		static float DefaultSpacing => 50f;
-		static int DefaultThickLines => 10;
+		const float DefaultSpacing = 20f;
+		const int DefaultThickLines = 10;
+		const float DefaultDotSize = 2f;
+		const float FadeStartZoom = 0.15f;
+		const float FadeEndZoom = 0.4f;
+		// Lines fade out smoothly when their screen spacing shrinks from LineFadeEnd to MinLineSpacing.
+		const float MinLineSpacing = 6f;
+		const float LineFadeEnd = 16f;
+		// Dots crossfade between two spacing levels; the fine level spacing stays in (FullDotSpacing / 2 .. FullDotSpacing].
+		const float MinDotSpacing = 14f;
+		const float FullDotSpacing = 20f;
+		const float MinDotAlpha = 0.04f;
+		// 12000 dots = 48000 vertices, still below the 16-bit index limit (65535).
+		const int MaxDots = 12000;
 
-		static Color DefaultLineColor {
-			get {
-				if(EditorGUIUtility.isProSkin) {
-					return new Color(200 / 255f, 200 / 255f, 200 / 255f, 0.05f);
-				}
+		static Color DefaultLineColor => EditorGUIUtility.isProSkin
+			? new Color(1f, 1f, 1f, 0.035f)
+			: new Color(0f, 0f, 0f, 0.04f);
 
-				return new Color(65 / 255f, 65 / 255f, 65 / 255f, 0.07f);
-			}
-		}
+		static Color DefaultThickLineColor => EditorGUIUtility.isProSkin
+			? new Color(1f, 1f, 1f, 0.06f)
+			: new Color(0f, 0f, 0f, 0.07f);
 
-		static Color DefaultThickLineColor {
-			get {
-				if(EditorGUIUtility.isProSkin) {
-					return new Color(200 / 255f, 200 / 255f, 200 / 255f, 0.1f);
-				}
-
-				return new Color(65 / 255f, 65 / 255f, 65 / 255f, 0.1f);
-			}
-		}
+		static Color DefaultDotColor => EditorGUIUtility.isProSkin
+			? new Color(1f, 1f, 1f, 0.09f)
+			: new Color(0f, 0f, 0f, 0.12f);
 
 		/// <summary>
 		/// Spacing between grid lines.
@@ -2883,13 +2864,20 @@ namespace MaxyGames.UNode.Editors {
 
 		int ThickLines { get; set; } = DefaultThickLines;
 
+		float DotSize { get; set; } = DefaultDotSize;
+
 		Color m_LineColor = DefaultLineColor;
 		Color LineColor => m_LineColor;
 
 		Color m_ThickLineColor = DefaultThickLineColor;
 		Color ThickLineColor => m_ThickLineColor;
 
+		Color m_DotColor = DefaultDotColor;
+		Color DotColor => m_DotColor;
+
 		VisualElement m_Container;
+
+		bool IsLineStyle => ClassListContains("grid-lines");
 
 		/// <summary>
 		/// Initializes a new instance of the <see cref="GridBackground"/> class.
@@ -2901,35 +2889,172 @@ namespace MaxyGames.UNode.Editors {
 			generateVisualContent += GenerateVisualContent;
 
 			RegisterCallback<CustomStyleResolvedEvent>(OnCustomStyleResolved);
+			RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
 		}
 
-		Vector3 Clip(Rect clipRect, Vector3 @in) {
-			if(@in.x < clipRect.xMin)
-				@in.x = clipRect.xMin;
-			if(@in.x > clipRect.xMax)
-				@in.x = clipRect.xMax;
-
-			if(@in.y < clipRect.yMin)
-				@in.y = clipRect.yMin;
-			if(@in.y > clipRect.yMax)
-				@in.y = clipRect.yMax;
-
-			return @in;
+		void OnGeometryChanged(GeometryChangedEvent e) {
+			// Redraw when the canvas is resized so the grid always covers the full view and stays aligned.
+			MarkDirtyRepaint();
 		}
 
 		void OnCustomStyleResolved(CustomStyleResolvedEvent e) {
 			var elementCustomStyle = e.customStyle;
 			if(elementCustomStyle.TryGetValue(k_SpacingProperty, out var spacingValue))
-				Spacing = spacingValue;
+				Spacing = Mathf.Max(1f, spacingValue);
 
 			if(elementCustomStyle.TryGetValue(k_ThickLinesProperty, out var thicklinesValue))
-				ThickLines = thicklinesValue;
+				ThickLines = Mathf.Max(1, thicklinesValue);
 
 			if(elementCustomStyle.TryGetValue(k_ThickLineColorProperty, out var thicklineColorValue))
 				m_ThickLineColor = thicklineColorValue;
 
 			if(elementCustomStyle.TryGetValue(k_LineColorProperty, out var lineColorValue))
 				m_LineColor = lineColorValue;
+
+			if(elementCustomStyle.TryGetValue(k_DotColorProperty, out var dotColorValue))
+				m_DotColor = dotColorValue;
+
+			if(elementCustomStyle.TryGetValue(k_DotSizeProperty, out var dotSizeValue))
+				DotSize = Mathf.Max(0.5f, dotSizeValue);
+		}
+
+		static Color WithAlpha(Color color, float alpha) {
+			color.a *= alpha;
+			return color;
+		}
+
+		static float SmoothStep01(float t) {
+			t = Mathf.Clamp01(t);
+			return t * t * (3f - 2f * t);
+		}
+
+		static void AddQuad(MeshWriteData mesh, ref ushort index, float xMin, float yMin, float xMax, float yMax, Color color) {
+			float z = Vertex.nearZ;
+			mesh.SetNextVertex(new Vertex { position = new Vector3(xMin, yMin, z), tint = color });
+			mesh.SetNextVertex(new Vertex { position = new Vector3(xMax, yMin, z), tint = color });
+			mesh.SetNextVertex(new Vertex { position = new Vector3(xMax, yMax, z), tint = color });
+			mesh.SetNextVertex(new Vertex { position = new Vector3(xMin, yMax, z), tint = color });
+			mesh.SetNextIndex(index);
+			mesh.SetNextIndex((ushort)(index + 1));
+			mesh.SetNextIndex((ushort)(index + 2));
+			mesh.SetNextIndex(index);
+			mesh.SetNextIndex((ushort)(index + 2));
+			mesh.SetNextIndex((ushort)(index + 3));
+			index += 4;
+		}
+
+		void DrawLines(MeshGenerationContext mgc, Rect clientRect, Vector3 origin, float stepX, float stepY, Color color, float pixelsPerPoint) {
+			if(color.a <= 0.001f || stepX <= 0.0001f || stepY <= 0.0001f)
+				return;
+
+			float startX = origin.x - Mathf.Floor(origin.x / stepX) * stepX;
+			float startY = origin.y - Mathf.Floor(origin.y / stepY) * stepY;
+			int colCount = stepX >= MinLineSpacing && startX < clientRect.width
+				? Mathf.FloorToInt((clientRect.width - startX) / stepX) + 1
+				: 0;
+			int rowCount = stepY >= MinLineSpacing && startY < clientRect.height
+				? Mathf.FloorToInt((clientRect.height - startY) / stepY) + 1
+				: 0;
+			if(colCount == 0 && rowCount == 0)
+				return;
+			int quadCount = colCount + rowCount;
+			if(quadCount * 4 > ushort.MaxValue)
+				return;
+
+			float lineWidth = 1f / pixelsPerPoint;
+			var mesh = mgc.Allocate(quadCount * 4, quadCount * 6);
+			ushort index = 0;
+			for(int i = 0; i < colCount; i++) {
+				// Snap each line to a device pixel column so it is crisp and does not flicker while panning.
+				float px = Mathf.Round((startX + i * stepX) * pixelsPerPoint) / pixelsPerPoint;
+				AddQuad(mesh, ref index, px, clientRect.yMin, px + lineWidth, clientRect.yMax, color);
+			}
+			for(int i = 0; i < rowCount; i++) {
+				float py = Mathf.Round((startY + i * stepY) * pixelsPerPoint) / pixelsPerPoint;
+				AddQuad(mesh, ref index, clientRect.xMin, py, clientRect.xMax, py + lineWidth, color);
+			}
+		}
+
+		static int CountDotsAlong(float extent, float start, float step) {
+			if(step <= 0.0001f || start >= extent)
+				return 0;
+			return Mathf.FloorToInt((extent - start) / step) + 1;
+		}
+
+		void DrawDots(MeshGenerationContext mgc, Rect clientRect, Vector3 origin, float stepX, float stepY, float fade, float pixelsPerPoint) {
+			float minStep = Mathf.Min(stepX, stepY);
+			if(minStep <= 0.0001f)
+				return;
+
+			// Pick a coarse spacing level so the fine level stays in (FullDotSpacing / 2 .. FullDotSpacing].
+			float levelScale = 1f;
+			float lodStep = minStep;
+			while(lodStep <= FullDotSpacing * 0.5f) {
+				lodStep *= 2f;
+				levelScale *= 2f;
+			}
+
+			// Crossfade: the fine level fades in from MinDotSpacing to FullDotSpacing while the
+			// coarse (double spacing) level fades out. At the level switch both levels match in spacing.
+			float fineAlpha = SmoothStep01((lodStep - MinDotSpacing) / (FullDotSpacing - MinDotSpacing));
+			float coarseAlpha = 1f - fineAlpha;
+
+			// Coarsen further when the view is too large for the dot budget.
+			while(true) {
+				float dotStepX = stepX * levelScale;
+				float dotStepY = stepY * levelScale;
+				float startX = origin.x - Mathf.Floor(origin.x / dotStepX) * dotStepX;
+				float startY = origin.y - Mathf.Floor(origin.y / dotStepY) * dotStepY;
+				int fineCount = CountDotsAlong(clientRect.width, startX, dotStepX) * CountDotsAlong(clientRect.height, startY, dotStepY);
+				int coarseCount = CountDotsAlong(clientRect.width, startX, dotStepX * 2f) * CountDotsAlong(clientRect.height, startY, dotStepY * 2f);
+				int total = (fineAlpha >= MinDotAlpha ? fineCount : 0) + (coarseAlpha >= MinDotAlpha ? coarseCount : 0);
+				if(total <= MaxDots)
+					break;
+				levelScale *= 2f;
+				lodStep *= 2f;
+				fineAlpha = SmoothStep01((lodStep - MinDotSpacing) / (FullDotSpacing - MinDotSpacing));
+				coarseAlpha = 1f - fineAlpha;
+			}
+
+			float fineStepX = stepX * levelScale;
+			float fineStepY = stepY * levelScale;
+			if(fineAlpha >= MinDotAlpha) {
+				DrawDotLevel(mgc, clientRect, origin, fineStepX, fineStepY, WithAlpha(DotColor, fade * fineAlpha), pixelsPerPoint);
+			}
+			if(coarseAlpha >= MinDotAlpha) {
+				DrawDotLevel(mgc, clientRect, origin, fineStepX * 2f, fineStepY * 2f, WithAlpha(DotColor, fade * coarseAlpha), pixelsPerPoint);
+			}
+		}
+
+		void DrawDotLevel(MeshGenerationContext mgc, Rect clientRect, Vector3 origin, float stepX, float stepY, Color color, float pixelsPerPoint) {
+			if(color.a <= 0.001f)
+				return;
+			float startX = origin.x - Mathf.Floor(origin.x / stepX) * stepX;
+			float startY = origin.y - Mathf.Floor(origin.y / stepY) * stepY;
+			int colCount = CountDotsAlong(clientRect.width, startX, stepX);
+			int rowCount = CountDotsAlong(clientRect.height, startY, stepY);
+			int dotCount = colCount * rowCount;
+			if(dotCount <= 0 || dotCount > MaxDots)
+				return;
+
+			// Dots are drawn in whole device pixels so they are crisp and keep a constant size at any zoom.
+			int dotPixels = Mathf.Max(1, Mathf.RoundToInt(DotSize * pixelsPerPoint));
+			float halfPixels = dotPixels * 0.5f;
+			var mesh = mgc.Allocate(dotCount * 4, dotCount * 6);
+			ushort index = 0;
+			for(int ix = 0; ix < colCount; ix++) {
+				float x = (startX + ix * stepX) * pixelsPerPoint;
+				float leftDev = Mathf.Round(x - halfPixels);
+				float xMin = leftDev / pixelsPerPoint;
+				float xMax = (leftDev + dotPixels) / pixelsPerPoint;
+				for(int iy = 0; iy < rowCount; iy++) {
+					float y = (startY + iy * stepY) * pixelsPerPoint;
+					float topDev = Mathf.Round(y - halfPixels);
+					float yMin = topDev / pixelsPerPoint;
+					float yMax = (topDev + dotPixels) / pixelsPerPoint;
+					AddQuad(mesh, ref index, xMin, yMin, xMax, yMax, color);
+				}
+			}
 		}
 
 		void GenerateVisualContent(MeshGenerationContext mgc) {
@@ -2941,107 +3066,46 @@ namespace MaxyGames.UNode.Editors {
 			}
 
 			m_Container = graphView.contentViewContainer;
-			var clientRect = graphView.layout;
-
-			// Since we're always stretch to parent size, we will use (0,0) as (x,y) coordinates
-			clientRect.x = 0;
-			clientRect.y = 0;
+			// Use the element's own rect so the grid starts at the canvas origin and covers the full view.
+			var clientRect = contentRect;
+			if(clientRect.width <= 1f || clientRect.height <= 1f)
+				return;
 
 			var containerScale = m_Container.resolvedStyle.scale.value;
 			var containerTranslation = m_Container.resolvedStyle.translate;
 			var containerPosition = m_Container.layout;
 
-			var painter = mgc.painter2D;
+			float zoom = Mathf.Max(Mathf.Abs(containerScale.x), 0.0001f);
+			float pixelsPerPoint = EditorGUIUtility.pixelsPerPoint;
+			if(pixelsPerPoint <= 0f)
+				pixelsPerPoint = 1f;
 
-			void Line(Vector2 from, Vector2 to) {
-				painter.MoveTo(Clip(clientRect, from));
-				painter.LineTo(Clip(clientRect, to));
-			}
-
-			// vertical lines
-			var from = new Vector3(clientRect.x, clientRect.y, 0.0f);
-			var to = new Vector3(clientRect.x, clientRect.height, 0.0f);
+			float fade = SmoothStep01((zoom - FadeStartZoom) / (FadeEndZoom - FadeStartZoom));
+			if(fade <= 0.001f)
+				return;
 
 			var tx = Matrix4x4.TRS(containerTranslation, Quaternion.identity, Vector3.one);
+			var origin = tx.MultiplyPoint(Vector3.zero);
+			origin.x += containerPosition.x * containerScale.x;
+			origin.y += containerPosition.y * containerScale.y;
 
-			from = tx.MultiplyPoint(from);
-			to = tx.MultiplyPoint(to);
+			float stepX = Spacing * Mathf.Max(containerScale.x, 0.0001f);
+			float stepY = Spacing * Mathf.Max(containerScale.y, 0.0001f);
 
-			from.x += (containerPosition.x * containerScale.x);
-			from.y += (containerPosition.y * containerScale.y);
-			to.x += (containerPosition.x * containerScale.x);
-			to.y += (containerPosition.y * containerScale.y);
+			// Fade thin and major lines out smoothly as their screen spacing gets small.
+			float lineFade = SmoothStep01((Mathf.Min(stepX, stepY) - MinLineSpacing) / (LineFadeEnd - MinLineSpacing));
+			float thickStepX = stepX * ThickLines;
+			float thickStepY = stepY * ThickLines;
+			float thickLineFade = SmoothStep01((Mathf.Min(thickStepX, thickStepY) - MinLineSpacing) / (LineFadeEnd - MinLineSpacing));
 
-			float thickGridLineX = from.x;
-			float thickGridLineY = from.y;
-
-			// Update from/to to start at beginning of clientRect
-			from.x = (from.x % (Spacing * (containerScale.x)) - (Spacing * (containerScale.x)));
-			to.x = from.x;
-
-			from.y = clientRect.y;
-			to.y = clientRect.y + clientRect.height;
-
-			painter.BeginPath();
-			painter.strokeColor = LineColor;
-			while(from.x < clientRect.width) {
-				from.x += Spacing * containerScale.x;
-				to.x += Spacing * containerScale.x;
-
-				Line(from, to);
+			if(IsLineStyle) {
+				DrawLines(mgc, clientRect, origin, stepX, stepY, WithAlpha(LineColor, fade * lineFade), pixelsPerPoint);
+				DrawLines(mgc, clientRect, origin, thickStepX, thickStepY, WithAlpha(ThickLineColor, fade * thickLineFade), pixelsPerPoint);
 			}
-			painter.Stroke();
-
-			float thickLineSpacing = (Spacing * ThickLines);
-			from.x = to.x = (thickGridLineX % (thickLineSpacing * (containerScale.x)) - (thickLineSpacing * (containerScale.x)));
-
-			painter.BeginPath();
-			painter.strokeColor = ThickLineColor;
-			while(from.x < clientRect.width + thickLineSpacing) {
-				Line(from, to);
-
-				from.x += (Spacing * containerScale.x * ThickLines);
-				to.x += (Spacing * containerScale.x * ThickLines);
+			else {
+				DrawDots(mgc, clientRect, origin, stepX, stepY, fade, pixelsPerPoint);
+				DrawLines(mgc, clientRect, origin, thickStepX, thickStepY, WithAlpha(ThickLineColor, fade * thickLineFade), pixelsPerPoint);
 			}
-			painter.Stroke();
-
-			// horizontal lines
-			from = new Vector3(clientRect.x, clientRect.y, 0.0f);
-			to = new Vector3(clientRect.x + clientRect.width, clientRect.y, 0.0f);
-
-			from.x += (containerPosition.x * containerScale.x);
-			from.y += (containerPosition.y * containerScale.y);
-			to.x += (containerPosition.x * containerScale.x);
-			to.y += (containerPosition.y * containerScale.y);
-
-			from = tx.MultiplyPoint(from);
-			to = tx.MultiplyPoint(to);
-
-			from.y = to.y = (from.y % (Spacing * (containerScale.y)) - (Spacing * (containerScale.y)));
-			from.x = clientRect.x;
-			to.x = clientRect.width;
-
-			painter.BeginPath();
-			painter.strokeColor = LineColor;
-			while(from.y < clientRect.height) {
-				from.y += Spacing * containerScale.y;
-				to.y += Spacing * containerScale.y;
-				Line(from, to);
-			}
-			painter.Stroke();
-
-			thickLineSpacing = Spacing * ThickLines;
-			from.y = to.y = (thickGridLineY % (thickLineSpacing * (containerScale.y)) - (thickLineSpacing * (containerScale.y)));
-
-			painter.BeginPath();
-			painter.strokeColor = ThickLineColor;
-			while(from.y < clientRect.height + thickLineSpacing) {
-				Line(from, to);
-
-				from.y += Spacing * containerScale.y * ThickLines;
-				to.y += Spacing * containerScale.y * ThickLines;
-			}
-			painter.Stroke();
 		}
 	}
 	#endregion

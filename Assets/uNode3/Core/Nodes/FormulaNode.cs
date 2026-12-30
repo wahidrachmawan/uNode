@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Data", "Formula", icon = typeof(TypeIcons.FormulaIcon))]
+	[Description("Evaluate a C# formula using named inputs and produce a typed result.")]
 	public class FormulaNode : FlowAndValueNode {
 		public enum FormulaKind {
 			Simple,

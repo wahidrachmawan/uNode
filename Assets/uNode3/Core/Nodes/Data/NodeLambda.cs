@@ -5,6 +5,7 @@ using System;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Data", "Lambda", typeof(System.Delegate))]
+	[Description("Create a delegate (lambda) from a flow body with typed parameters.")]
 	public class NodeLambda : ValueNode {
 		public bool autoDelegateType = true;
 		[Filter(typeof(System.Delegate), OnlyGetType = true, DisplayAbstractType = false)]

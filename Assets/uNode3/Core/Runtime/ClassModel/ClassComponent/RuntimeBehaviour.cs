@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MaxyGames.UNode {
 	#region Base Classes
-	public abstract class BaseRuntimeBehaviour : MonoBehaviour, IRuntimeClass {
+	public abstract class BaseRuntimeBehaviour : MonoBehaviour, IRuntimeClass, IRuntimeGenericFunction {
 		public abstract string uniqueIdentifier { get; }
 
 		public abstract object GetProperty(string name);
@@ -33,6 +33,10 @@ namespace MaxyGames.UNode {
 
 		public abstract object InvokeFunction(string name, object[] values);
 		public abstract object InvokeFunction(string name, Type[] parameters, object[] values);
+
+		public virtual object InvokeFunction(string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			throw new NotSupportedException($"Invoking generic function: {name} is not supported by runtime type: {GetType()}");
+		}
 
 		public abstract void SetProperty(string name, object value);
 		public abstract void SetProperty(string name, object value, char @operator);
@@ -117,6 +121,10 @@ namespace MaxyGames.UNode {
 
 		public override object InvokeFunction(string name, Type[] parameters, object[] values) {
 			return uNodeHelper.RuntimeUtility.InvokeFunction(this, name, parameters, values);
+		}
+
+		public override object InvokeFunction(string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			return uNodeHelper.RuntimeUtility.InvokeFunction(this, name, genericArguments, parameters, values);
 		}
 	}
 }

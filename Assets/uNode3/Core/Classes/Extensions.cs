@@ -419,6 +419,9 @@ namespace MaxyGames.UNode {
 		/// <returns></returns>
 		public static string GetFullGraphName(this IGraph graph) {
 			if(graph == null) return string.Empty;
+			if(graph is IScriptGraphType scriptType && scriptType.IsNested()) {
+				return scriptType.GetFullTypeName();
+			}
 			if(graph is ITypeGraph typeGraph) {
 				return typeGraph.FullGraphName;
 			}
@@ -677,9 +680,12 @@ namespace MaxyGames.UNode {
 
 		public static Function GetFunction(this IGraph graph, string name, int genericParameterLength, params System.Type[] parameters) {
 			int parameterLength = parameters != null ? parameters.Length : 0;
+			Function bestMatch = null;
+			int bestScore = -1;
 			foreach(var function in graph.GetFunctions()) { 
 				if(function.name == name && function.parameters.Count == parameterLength && function.genericParameters.Length == genericParameterLength) {
 					bool isValid = true;
+					int score = 0;
 					if(parameterLength != 0) {
 						for(int x = 0; x < parameters.Length; x++) {
 							var pType = parameters[x];
@@ -687,10 +693,26 @@ namespace MaxyGames.UNode {
 								pType = pType.GetElementType();
 							}
 							if(genericParameterLength > 0) {
-								if(function.parameters[x].Type != null && ReflectionUtils.IsTypeEqual(function.parameters[x].Type, pType) == false) {
-									isValid = false;
-									break;
+								var declaredType = function.parameters[x].Type;
+								if(declaredType == null) {
+									score += 1;
+									continue;
 								}
+								if(ReflectionUtils.IsTypeEqual(declaredType, pType)) {
+									score += 3;
+									continue;
+								}
+								if(declaredType.IsGenericType && pType.IsGenericType &&
+									declaredType.GetGenericTypeDefinition() == pType.GetGenericTypeDefinition()) {
+									score += 2;
+									continue;
+								}
+								if(ReflectionUtils.IsGenericParameterType(declaredType) || ReflectionUtils.IsGenericParameterType(pType)) {
+									score += 1;
+									continue;
+								}
+								isValid = false;
+								break;
 							} else if(function.parameters[x].Type != null && !function.parameters[x].Type.IsGenericTypeDefinition && ReflectionUtils.IsTypeEqual(function.parameters[x].Type, pType) == false) {
 								isValid = false;
 								break;
@@ -698,11 +720,17 @@ namespace MaxyGames.UNode {
 						}
 					}
 					if(isValid) {
-						return function;
+						if(genericParameterLength <= 0) {
+							return function;
+						}
+						if(score > bestScore) {
+							bestMatch = function;
+							bestScore = score;
+						}
 					}
 				}
 			}
-			return null;
+			return bestMatch;
 		}
 
 		public static T GetNodeInChildren<T>(this UGraphElement element, bool recursive = false) {
@@ -1573,9 +1601,13 @@ namespace MaxyGames.UNode {
 		private static string DoCSharpTypeName(Type type, bool fullName = false) {
 			if(type == null)
 				return "null";
-			// Handle runtime type
-			if(type is RuntimeType) {
-				// If the type is a RuntimeType, return its name directly
+			if(type.IsByRef) {
+				return "&" + DoCSharpTypeName(type.GetElementType(), fullName);
+			}
+			if(type.IsArray) {
+				return string.Format("{0}[]", DoCSharpTypeName(type.GetElementType(), fullName));
+			}
+			if(type is GenericParameterType) {
 				return type.Name;
 			}
 			// Handle generic types, and nullable types
@@ -1585,21 +1617,16 @@ namespace MaxyGames.UNode {
 					// Get the underlying type of the nullable type and append a '?' to indicate nullability
 					return string.Format("{0}?", DoCSharpTypeName(Nullable.GetUnderlyingType(type), fullName));
 				}
-				else if(!type.ContainsGenericParameters) {
-					var nm = fullName ? type.FullName : type.Name;
-					// Find the index of the '`' character which indicates the start of generic parameters in the type name
-					int idx = nm.IndexOf('`');
-					// Recursively get the pretty names of the generic arguments and format them into the type name
-					return string.Format("{0}<{1}>", idx >= 0 ? nm.Remove(idx) : nm,
-						string.Join(", ", type.GetGenericArguments().Select(a => DoCSharpTypeName(a, fullName))));
-				}
+				var nm = fullName ? (type.FullName ?? type.Name) : type.Name;
+				// Find the index of the '`' character which indicates the start of generic parameters in the type name
+				int idx = nm.IndexOf('`');
+				// Recursively get the pretty names of the generic arguments and format them into the type name
+				return string.Format("{0}<{1}>", idx >= 0 ? nm.Remove(idx) : nm,
+					string.Join(", ", type.GetGenericArguments().Select(a => DoCSharpTypeName(a, fullName))));
 			}
-			// Handle array types
-			if(type.IsArray) {
-				// Recursively get the pretty name of the element type and append '[]' to indicate an array
-				return string.Format("{0}[]", DoCSharpTypeName(type.GetElementType(), fullName));
+			if(type is RuntimeType) {
+				return type.Name;
 			}
-
 			return shorthandMap.ContainsKey(type) ? shorthandMap[type] : fullName ? type.FullName : type.Name;
 		}
 		#endregion
@@ -1697,6 +1724,23 @@ namespace MaxyGames.UNode {
 			return false;
 		}
 
+		private static bool IsGenericParameterCastableTo(GenericParameterType fromGeneric, Type to, bool explicitCast) {
+			if(to == typeof(object)) {
+				return true;
+			}
+			if(to is GenericParameterType toGeneric) {
+				return fromGeneric.Equals(toGeneric);
+			}
+			if(to.IsInterface) {
+				return fromGeneric.HasImplementInterface(to);
+			}
+			var constraint = fromGeneric.BaseType;
+			if(constraint == null || constraint == typeof(object)) {
+				return false;
+			}
+			return explicitCast ? constraint.IsCastableTo(to, true) : constraint.IsCastableTo(to);
+		}
+
 		/// <summary>
 		/// Determines whether an instance of the current Type can be assigned to an instance of the specified Type.
 		/// </summary>
@@ -1710,6 +1754,12 @@ namespace MaxyGames.UNode {
 			}
 			if(to.IsByRef) {
 				to = to.GetElementType();
+			}
+			if(from is GenericParameterType fromGeneric) {
+				return IsGenericParameterCastableTo(fromGeneric, to, false);
+			}
+			if(to is GenericParameterType toGenericParameter) {
+				return toGenericParameter.IsAssignableFrom(from);
 			}
 			Dictionary<Type, bool> map = null;
 			lock(_lockObject) {
@@ -1892,6 +1942,19 @@ namespace MaxyGames.UNode {
 			if(!Explicit)
 				return from.IsCastableTo(to);
 			if(from == null || to == null) return false;//Force false on from or to type is null.
+			if(from is GenericParameterType fromGeneric) {
+				return IsGenericParameterCastableTo(fromGeneric, to, true);
+			}
+			if(to is GenericParameterType toGenericParameter) {
+				if(from == typeof(object)) {
+					return true;
+				}
+				var constraint = toGenericParameter.BaseType;
+				if(constraint == null) {
+					return false;
+				}
+				return from.IsCastableTo(constraint) || constraint.IsCastableTo(from);
+			}
 			Dictionary<Type, bool> map = null;
 			lock(_lockObject) {
 				if(castableMap2.TryGetValue(from, out map)) {

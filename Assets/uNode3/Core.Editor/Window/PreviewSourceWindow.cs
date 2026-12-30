@@ -302,6 +302,14 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		private static float tabWidth, spaceWidth;
+		private static string[] StripLineBreaks(string[] lines) {
+			if(lines == null) return null;
+			var result = new string[lines.Length];
+			for(int i = 0; i < lines.Length; i++) {
+				result[i] = lines[i]?.Replace("\r", string.Empty).Replace("\n", string.Empty) ?? string.Empty;
+			}
+			return result;
+		}
 		public static void ShowPreviewSource(string[] lines, string[] pureLines, ScriptInformation[] infos, ref ScriptInformation[] selectedInfos) {
 			if(lines == null || lines.Length == 0) {
 				return;
@@ -309,16 +317,22 @@ namespace MaxyGames.UNode.Editors {
 			if(pureLines == null || pureLines.Length != lines.Length) {
 				pureLines = lines;
 			}
+			lines = StripLineBreaks(lines);
+			pureLines = StripLineBreaks(pureLines);
 			if(uNodeUtility.IsProVersion == false) {
 				EditorGUILayout.HelpBox("You are using community version, c# preview feature are limited. Required pro version to open all features.", MessageType.Info);
 			}
 			tabWidth = RichLabel.CalcSize(new GUIContent("\t")).x;
 			spaceWidth = RichLabel.CalcSize(new GUIContent(" ")).x;
 			var lineWidth = LinesStyle.CalcSize(new GUIContent(lines.Length.ToString())).x;
+			float lineHeight = RichLabel.CalcSize(new GUIContent("Ag")).y;
+			if(lineHeight <= 0f) {
+				lineHeight = EditorGUIUtility.singleLineHeight;
+			}
 			Rect area = EditorGUILayout.BeginVertical();
 			ScriptInformation clickedInfo = null;
 			for(int i = 0; i < lines.Length; i++) {
-				Rect rect = uNodeGUIUtility.GetRect(new GUIContent(lines[i]), RichLabel);
+				Rect rect = GUILayoutUtility.GetRect(10f, lineHeight, GUILayout.ExpandWidth(true));
 				EditorGUI.LabelField(new Rect(rect.x, rect.y, lineWidth, rect.height), (i + 1).ToString(), LinesStyle);
 				rect.x += lineWidth + 6;
 				rect.width -= lineWidth + 6;

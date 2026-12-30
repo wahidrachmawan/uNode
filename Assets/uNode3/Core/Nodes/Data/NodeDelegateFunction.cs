@@ -49,6 +49,9 @@ namespace MaxyGames.UNode.Nodes {
 				if(target.targetType == MemberData.TargetType.uNodeFunction) {
 					var function = target.startItem.GetReferenceValue() as Function;
 					if(function != null) {
+						if(function.genericParameters != null && function.genericParameters.Length > 0) {
+							throw new NotSupportedException($"Cannot create delegate for generic function: {function.name}. Generic function delegates are not supported.");
+						}
 						return function.GetDelegate(flow);
 					}
 				}
@@ -81,6 +84,9 @@ namespace MaxyGames.UNode.Nodes {
 				if(target.targetType == MemberData.TargetType.uNodeFunction) {
 					var function = target.startItem.GetReferenceValue() as Function;
 					if(function != null) {
+						if(function.genericParameters != null && function.genericParameters.Length > 0) {
+							return typeof(Delegate);
+						}
 						var type = function.ReturnType();
 						var parameters = function.parameters.Select(p => p.isByRef ? p.Type.MakeByRefType() :  p.Type);
 						if(parameters.Any(p => p.IsByRef) == false) {
@@ -172,6 +178,12 @@ namespace MaxyGames.UNode.Nodes {
 			if(target.isAssigned) {
 				if(target.isDeepTarget) {
 					analizer.RegisterError(this, "Target is not support to use deep member targeting.");
+				}
+				if(target.targetType == MemberData.TargetType.uNodeFunction) {
+					var function = target.startItem.GetReferenceValue() as Function;
+					if(function != null && function.genericParameters != null && function.genericParameters.Length > 0) {
+						analizer.RegisterError(this, "Delegate creation for generic functions is not supported.");
+					}
 				}
 			}
 		}

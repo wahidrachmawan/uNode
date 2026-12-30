@@ -446,13 +446,6 @@ namespace MaxyGames.UNode {
 	}
 
 	/// <summary>
-	/// Interface to implement nested class graph
-	/// </summary>
-	public interface IGraphWithNestedTypes {
-		//uNodeData NestedClass { get; set; }
-	}
-
-	/// <summary>
 	/// Interface to implement class system graph
 	/// </summary>
 	public interface IClassSystem : IGraphWithAttributes, IGraphWithConstructors, IGraphWithVariables, IGraphWithProperties, IGraphWithFunctions {
@@ -602,6 +595,13 @@ namespace MaxyGames.UNode {
 	public interface IRuntimeFunction {
 		object InvokeFunction(string name, object[] values);
 		object InvokeFunction(string name, System.Type[] parameters, object[] values);
+	}
+
+	/// <summary>
+	/// Interface to implement runtime function which supports generic type arguments.
+	/// </summary>
+	public interface IRuntimeGenericFunction {
+		object InvokeFunction(string name, System.Type[] genericArguments, System.Type[] parameters, object[] values);
 	}
 
 	/// <summary>

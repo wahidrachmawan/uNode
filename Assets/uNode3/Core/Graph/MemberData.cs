@@ -406,6 +406,9 @@ namespace MaxyGames.UNode {
 						if(obj is IGetValue) {
 							obj = (obj as IGetValue).Get();
 						}
+						else if(obj is IObjectReference objectReference) {
+							obj = objectReference.ReferenceValue;
+						}
 						if(!IsTargetingUNode && targetType != TargetType.Self)
 							obj = AutoConvertValue(obj, startType);
 					}
@@ -424,6 +427,9 @@ namespace MaxyGames.UNode {
 		public string startName {
 			get {
 				if(Items.Length > 0) {
+					if(targetType == TargetType.uNodeGenericParameter) {
+						return Items[0].name;
+					}
 					return Items[0].GetActualName();
 				}
 				else {
@@ -452,6 +458,9 @@ namespace MaxyGames.UNode {
 				if(string.IsNullOrEmpty(_name)) {
 					if(Items.Length == 0) {
 						return string.Empty;
+					}
+					if(targetType == TargetType.uNodeGenericParameter) {
+						return _name = Items[0].name;
 					}
 					if(startType is RuntimeType rt) {
 						startName = rt.Name;
@@ -784,6 +793,208 @@ namespace MaxyGames.UNode {
 			get {
 				return Utilities.GetGenericTypes(this);
 			}
+		}
+
+		/// <summary>
+		/// Resolve the GenericParameterData targeted by this member when it targets a generic parameter.
+		/// </summary>
+		public GenericParameterData GetGenericParameterData() {
+			if(targetType != TargetType.uNodeGenericParameter) {
+				return null;
+			}
+			if(m_genericParameterData == null || m_genericParameterData.Length == 0 || m_genericParameterData[0] == null) {
+				EnsureIntialized();
+			}
+			return m_genericParameterData != null && m_genericParameterData.Length > 0 ? m_genericParameterData[0] : null;
+		}
+
+		private void ForEachGenericArgumentTypeData(Action<TypeData> action) {
+			if(Items == null) {
+				return;
+			}
+			for(int i = 0; i < Items.Length; i++) {
+				var item = Items[i];
+				if(item?.genericArguments == null) {
+					continue;
+				}
+				for(int x = 0; x < item.genericArguments.Length; x++) {
+					var typeData = item.genericArguments[x];
+					if(typeData != null) {
+						action(typeData);
+					}
+				}
+			}
+		}
+
+		/// <summary>
+		/// Returns true when this member references the given generic parameter.
+		/// </summary>
+		public bool HasGenericParameterReference(Function function, string name) {
+			if(function == null || string.IsNullOrEmpty(name)) {
+				return false;
+			}
+			if(targetType == TargetType.uNodeGenericParameter && startItem != null) {
+				if(startItem.name == name && startItem.reference is FunctionRef functionRef && functionRef.reference == function) {
+					return true;
+				}
+			}
+			bool found = false;
+			ForEachGenericArgumentTypeData(typeData => {
+				if(found) {
+					return;
+				}
+				MemberDataUtility.ReflectGenericData(typeData, d => {
+					if(found || !MemberDataUtility.TryParseGenericParameterName(d.name, out string n, out _)) {
+						return;
+					}
+					if(n == name && d.reference is FunctionRef functionRef && functionRef.reference == function) {
+						found = true;
+					}
+				});
+			});
+			if(found) {
+				return true;
+			}
+			if(StartSerializedType.HasGenericParameterReference(function, name)) {
+				return true;
+			}
+			if(TargetSerializedType.HasGenericParameterReference(function, name)) {
+				return true;
+			}
+			return false;
+		}
+
+		/// <summary>
+		/// Remap generic parameter references owned by one function to another function (used when duplicating/pasting).
+		/// </summary>
+		public bool RemapGenericParameterReference(Function from, Function to) {
+			if(from == null || to == null || ReferenceEquals(from, to)) {
+				return false;
+			}
+			bool changed = false;
+			if(targetType == TargetType.uNodeGenericParameter && startItem != null) {
+				if(startItem.reference is FunctionRef functionRef && functionRef.reference == from) {
+					startItem.reference = new FunctionRef(to);
+					changed = true;
+				}
+				if(instance is FunctionRef instanceRef && instanceRef.reference == from) {
+					instance = new FunctionRef(to);
+					changed = true;
+				}
+			}
+			ForEachGenericArgumentTypeData(typeData => {
+				MemberDataUtility.ReflectGenericData(typeData, d => {
+					if(d.reference is FunctionRef functionRef && functionRef.reference == from) {
+						d.reference = new FunctionRef(to);
+						changed = true;
+					}
+				});
+			});
+			changed |= StartSerializedType.RemapTypeDataReference(reference => reference is FunctionRef functionRef && functionRef.reference == from ? new FunctionRef(to) : null);
+			changed |= TargetSerializedType.RemapTypeDataReference(reference => reference is FunctionRef functionRef && functionRef.reference == from ? new FunctionRef(to) : null);
+			if(changed) {
+				ResetCache();
+			}
+			return changed;
+		}
+
+		/// <summary>
+		/// Rename generic parameter references owned by the given function.
+		/// </summary>
+		public bool RenameGenericParameterReference(Function function, string oldName, string newName) {
+			if(function == null || string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || oldName == newName) {
+				return false;
+			}
+			bool changed = false;
+			if(targetType == TargetType.uNodeGenericParameter && startItem != null) {
+				if(startItem.name == oldName && startItem.reference is FunctionRef functionRef && functionRef.reference == function) {
+					startItem.name = newName;
+					changed = true;
+				}
+			}
+			ForEachGenericArgumentTypeData(typeData => {
+				MemberDataUtility.ReflectGenericData(typeData, d => {
+					if(MemberDataUtility.TryParseGenericParameterName(d.name, out string n, out _) &&
+						n == oldName && d.reference is FunctionRef functionRef && functionRef.reference == function) {
+						d.name = "$" + newName + d.name.Substring(1 + oldName.Length);
+						changed = true;
+					}
+				});
+			});
+			changed |= StartSerializedType.RenameGenericParameterReference(function, oldName, newName);
+			changed |= TargetSerializedType.RenameGenericParameterReference(function, oldName, newName);
+			if(changed) {
+				ResetCache();
+			}
+			return changed;
+		}
+
+		/// <summary>
+		/// Replace generic parameter references with their constraint type (or object).
+		/// Returns true when the member was changed.
+		/// </summary>
+		public bool ResolveGenericParameterToConstraint() {
+			bool changed = false;
+			if(targetType == TargetType.uNodeGenericParameter) {
+				var genericData = GetGenericParameterData();
+				Type resolved = MemberDataUtility.ResolveGenericConstraintType(genericData != null ? genericData.value : typeof(object));
+				targetType = TargetType.Type;
+				startType = resolved;
+				isStatic = true;
+				Items = new[] { MemberDataUtility.CreateItemData(resolved) };
+				changed = true;
+			}
+			if(startType is GenericParameterType) {
+				startType = MemberDataUtility.ResolveGenericConstraintType(startType);
+				if(targetType == TargetType.Type) {
+					Items = new[] { MemberDataUtility.CreateItemData(startType) };
+				}
+				changed = true;
+			}
+			ForEachGenericArgumentTypeData(typeData => {
+				if(MemberDataUtility.ResolveGenericTypeDataToConstraint(typeData)) {
+					changed = true;
+				}
+			});
+			if(changed) {
+				ResetCache();
+			}
+			return changed;
+		}
+
+		private Type[] GetCallGenericTypes(Flow flow) {
+			var genericArguments = startItem?.genericArguments;
+			if(genericArguments == null || genericArguments.Length == 0)
+				return Type.EmptyTypes;
+			var result = new Type[genericArguments.Length];
+			for(int i = 0; i < genericArguments.Length; i++) {
+				var typeData = genericArguments[i];
+				if(typeData == null) {
+					result[i] = typeof(object);
+					continue;
+				}
+				Type type = null;
+				if(MemberDataUtility.TryParseGenericParameterName(typeData.name, out string genericName, out int arrayCount)) {
+					var data = MemberDataUtility.FindGenericData(genericName, typeData.reference);
+					if(data != null) {
+						type = flow != null ? flow.GetGenericArgument(data) : null;
+						if(type == null) {
+							type = data.value;
+						}
+						for(int x = 0; x < arrayCount; x++) {
+							type = ReflectionUtils.MakeArrayType(type);
+						}
+					}
+				}
+				if(type == null) {
+					type = MemberDataUtility.GetGenericArgumentType(typeData);
+					if(type != null && type.ContainsGenericParameters && flow?.graphRunner?.genericArguments != null) {
+						type = MemberDataUtility.SubstituteType(type, flow.graphRunner.genericArguments);
+					}
+				}
+				result[i] = type;
+			}
+			return result;
 		}
 
 		private bool? m_isExtension;
@@ -1428,14 +1639,17 @@ namespace MaxyGames.UNode {
 						}
 						return;
 					case TargetType.uNodeGenericParameter:
-						if(Items == null || Items.Length == 0) {
-							if(startTarget is IGenericParameterSystem) {
+						if(m_genericParameterData == null) {
+							object genericOwner = startTarget;
+							if(genericOwner == null && startItem?.reference is IObjectReference itemReference) {
+								genericOwner = itemReference.ReferenceValue;
+							}
+							if(genericOwner is IGenericParameterSystem genericParameterSystem) {
 								m_genericParameterData = new GenericParameterData[1];
-								if(name.Contains('[')) {
-									m_genericParameterData[0] = (startTarget as IGenericParameterSystem).GetGenericParameter(name.Replace("[]", ""));
-								}
-								else {
-									m_genericParameterData[0] = (startTarget as IGenericParameterSystem).GetGenericParameter(name);
+								string genericName = MemberDataUtility.StripArraySuffix(name, out _);
+								m_genericParameterData[0] = genericParameterSystem.GetGenericParameter(genericName);
+								if(m_genericParameterData[0] != null && m_genericParameterData[0].owner == null && genericOwner is Function function) {
+									m_genericParameterData[0].owner = function;
 								}
 							}
 						}
@@ -1617,6 +1831,12 @@ namespace MaxyGames.UNode {
 					return null;
 				case TargetType.uNodeType:
 					object startObj = startTarget;
+					if(startObj is GenericParameterType genericParameterType && flow != null) {
+						var boundType = flow.GetGenericArgument(genericParameterType.parameter);
+						if(boundType != null) {
+							return boundType;
+						}
+					}
 					if(startObj is RuntimeType) {
 						return startObj as RuntimeType;
 					}
@@ -1645,8 +1865,15 @@ namespace MaxyGames.UNode {
 						return DoReflect(flow, ReflectionUtils.GetMemberTargetRef(memberInfo, (startItem.GetReferenceValue() as Property).Get(flow), out _, paramValues), paramValues);
 					}
 					return (startItem.GetReferenceValue() as Property).Get(flow);
-				case TargetType.Type:
+				case TargetType.Type: {
+					if(startType is GenericParameterType typeParameter && flow != null) {
+						var boundType = flow.GetGenericArgument(typeParameter.parameter);
+						if(boundType != null) {
+							return boundType;
+						}
+					}
 					return startType;
+				}
 				case TargetType.Values: {
 					var obj = instance;
 					if(obj != null && (obj is UnityEngine.Object || obj.GetType().IsValueType || obj is string || obj is MemberData)) {
@@ -1662,25 +1889,30 @@ namespace MaxyGames.UNode {
 					}
 					return flow.GetLocalData(null, startItem.GetReferenceValue());
 				case TargetType.uNodeGenericParameter:
+					if(m_genericParameterData == null) {
+						GetGenericParameterData();
+					}
+					if(m_genericParameterData != null && m_genericParameterData.Length > 0 && m_genericParameterData[0] != null) {
+						Type boundType = flow != null ? flow.GetGenericArgument(m_genericParameterData[0]) : null;
+						if(boundType != null) {
+							MemberDataUtility.StripArraySuffix(name, out int arrayCount);
+							for(int i = 0; i < arrayCount; i++) {
+								boundType = ReflectionUtils.MakeArrayType(boundType);
+							}
+							return boundType;
+						}
+					}
 					if(Items != null && Items.Length > 0) {
 						ItemData iData = Items[0];
 						if(iData != null) {
 							Type[] genericTypes = GenericTypes[0];
 							if(genericTypes.Length == 1) {
-								if(name.Contains('[')) {
-									int arrayCount = 0;
-									foreach(var n in name) {
-										if(n == '[') {
-											arrayCount++;
-										}
-									}
-									Type t = genericTypes[0];
-									for(int i = 0; i < arrayCount; i++) {
-										t = ReflectionUtils.MakeArrayType(t);
-									}
-									return t;
+								MemberDataUtility.StripArraySuffix(name, out int arrayCount);
+								Type t = genericTypes[0];
+								for(int i = 0; i < arrayCount; i++) {
+									t = ReflectionUtils.MakeArrayType(t);
 								}
-								return genericTypes[0];
+								return t;
 							}
 
 						}
@@ -1690,25 +1922,19 @@ namespace MaxyGames.UNode {
 						//	return type.MakeGenericType(_genericParameterData.Select(item => item.value).ToArray());
 						//}
 						if(m_genericParameterData.Length == 1 && m_genericParameterData[0] != null) {
-							if(name.Contains('[')) {
-								int arrayCount = 0;
-								foreach(var n in name) {
-									if(n == '[') {
-										arrayCount++;
-									}
-								}
-								Type t = m_genericParameterData[0].value;
-								for(int i = 0; i < arrayCount; i++) {
-									t = ReflectionUtils.MakeArrayType(t);
-								}
-								return t;
+							MemberDataUtility.StripArraySuffix(name, out int arrayCount);
+							Type t = m_genericParameterData[0].value;
+							for(int i = 0; i < arrayCount; i++) {
+								t = ReflectionUtils.MakeArrayType(t);
 							}
-							return m_genericParameterData[0].value;
+							return t;
 						}
 					}
 					return type;
-				case TargetType.uNodeFunction:
-					return startItem.GetReference<FunctionRef>().reference.Invoke(flow, paramValues);
+				case TargetType.uNodeFunction: {
+					var function = startItem.GetReference<FunctionRef>().reference;
+					return function.Invoke(flow, GetCallGenericTypes(flow), paramValues);
+				}
 				case TargetType.Event:
 					return new Event(eventInfo, ReflectionUtils.GetMemberTargetRef(memberInfo, startTarget, out _, paramValues));
 				case TargetType.Constructor:
@@ -1947,10 +2173,15 @@ namespace MaxyGames.UNode {
 							if(!isDeepTarget) {
 								var reference = startItem?.reference as FunctionRef;
 								if(reference != null) {
-									if(uNodeUtility.isPlaying) {
-										return reference.ReturnType();
+									Type returnType = reference.ReturnType();
+									var genericArguments = MemberDataUtility.GetGenericArgumentTypes(startItem);
+									if(genericArguments.Length > 0) {
+										returnType = MemberDataUtility.SubstituteType(returnType, genericArguments);
 									}
-									return type = reference.ReturnType();
+									if(uNodeUtility.isPlaying) {
+										return returnType;
+									}
+									return type = returnType;
 								}
 							}
 							goto default;

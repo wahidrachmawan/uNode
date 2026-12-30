@@ -312,7 +312,10 @@ namespace MaxyGames.UNode {
 		private SerializedType _type = typeof(object);
 
 		public FunctionRef(Function function) : base(function, function.graphContainer) {
-			_type = function.ReturnType();
+			var returnType = function.ReturnType();
+			if(returnType != null && !returnType.ContainsGenericParameters) {
+				_type = returnType;
+			}
 		}
 
 		public Type type {

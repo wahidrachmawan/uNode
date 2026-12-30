@@ -102,6 +102,9 @@ namespace MaxyGames.UNode.Editors {
 			public string displayName {
 				get {
 					if(graph != null) {
+						if(graph is IScriptGraphType scriptType) {
+							return scriptType.GetDisplayTypeName();
+						}
 						return graph.GetGraphName();
 					}
 					try {
@@ -243,9 +246,14 @@ namespace MaxyGames.UNode.Editors {
 								case MemberData.TargetType.Event:
 								case MemberData.TargetType.Method:
 								case MemberData.TargetType.Property:
-									var members = memberData.GetMembers(false);
-									if(members != null) {
-										_info = members[members.Length - 1];
+									try {
+										var members = memberData.GetMembers(false);
+										if(members != null && members.Length > 0) {
+											_info = members[members.Length - 1];
+										}
+									}
+									catch {
+										_info = null;
 									}
 									break;
 							}
@@ -273,10 +281,25 @@ namespace MaxyGames.UNode.Editors {
 
 			public void AddRecentItem(RecentItem recentItem) {
 				//TODO: configurable saved recent items
+				if(recentItem == null)
+					return;
+				var info = recentItem.info;
+				if(info == null)
+					return;
 				while(recentItems.Count >= 100) {
 					recentItems.RemoveAt(recentItems.Count - 1);
 				}
-				recentItems.RemoveAll(item => item.info == recentItem.info);
+				recentItems.RemoveAll(item => {
+					if(item == null)
+						return true;
+					try {
+						var itemInfo = item.info;
+						return itemInfo == null || itemInfo == info;
+					}
+					catch {
+						return true;
+					}
+				});
 				recentItems.Insert(0, recentItem);
 				SaveOptions();
 			}
@@ -663,7 +686,7 @@ namespace MaxyGames.UNode.Editors {
 						target.graphData?.SetAutoDebugTarget(owner);
 						target.graphEditor?.Repaint();
 					}
-					GraphDebugWindow.NotifyBreakpointHit(element);
+					GraphDebugWindow.NotifyBreakpointHit(element, owner);
 					if(element.graphContainer is UnityEngine.Object graphOwner) {
 						RefreshEditorsFor(graphOwner);
 					}
@@ -896,7 +919,7 @@ namespace MaxyGames.UNode.Editors {
 					object selected = Selection.activeObject;
 					if(graphData.debugAnyScript && Application.isPlaying) {
 						var graph = graphData.graph;
-						var type = graph.GetFullGraphName().ToType(false);
+						var type = uNodeEditorUtility.GetGeneratedScript(graph);
 						if(type != null && type.IsSubclassOf(typeof(Component))) {
 							if(selected is GameObject gameObject) {
 								object obj;
@@ -1814,10 +1837,10 @@ namespace MaxyGames.UNode.Editors {
 				return GetElementFromScript(graph, scriptInfo.informations, line, column);
 			}
 			else if(asset is IScriptGraph scriptGraph) {
-				foreach(var type in scriptGraph.TypeList) {
-					if(type is IGraph) {
-						return GetElementFromScript(type as IGraph, scriptInfo.informations, line, column);
-					}
+				foreach(var typeGraph in scriptGraph.TypeList.OfType<IGraph>()) {
+					var element = GetElementFromScript(typeGraph, scriptInfo.informations, line, column);
+					if(element != null)
+						return element;
 				}
 			}
 			return null;
@@ -2253,11 +2276,11 @@ namespace MaxyGames.UNode.Editors {
 				var assembly = GenerationUtility.CompileFromFile(path);
 				if(assembly != null) {
 					string typeName;
-					if(string.IsNullOrEmpty(script.Namespace)) {
-						typeName = script.classNames.First().Value;
+					if(tab.selectedGraphData?.graph is IScriptGraphType openedType) {
+						typeName = openedType.GetReflectionFullName(script.Namespace);
 					}
 					else {
-						typeName = script.Namespace + "." + script.classNames.First().Value;
+						typeName = script.Namespace.Add(".") + script.classNames.First().Value;
 					}
 					var type = assembly.GetType(typeName);
 					if(type != null) {

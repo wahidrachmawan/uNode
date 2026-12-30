@@ -42,7 +42,7 @@ namespace MaxyGames.UNode.Editors.Drawer {
 			uNodeGUIUtility.EditType(value.type, new GUIContent("Type"), type => {
 				value.type = type;
 				uNodeGUIUtility.GUIChangedMajor(value);
-			}, targetObject: option.unityObject);
+			}, targetObject: value);
 
 			if(value.GetObjectInParent<NodeContainer>() == null) {
 				UInspector.Draw(new DrawerOption() {

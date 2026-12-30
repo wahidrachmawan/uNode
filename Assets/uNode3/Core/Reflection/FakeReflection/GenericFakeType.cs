@@ -20,8 +20,65 @@ namespace MaxyGames.UNode {
 			parameterConstraints = genericType.GetGenericArguments();
 		}
 
-		public override string Name => target.Name.Split('`')[0] + "<" + string.Join(", ", genericParameters.Select(p => p.Name)) + ">";
-		public override string FullName => target.FullName.Split('`')[0] + "<" + string.Join(", ", genericParameters.Select(p => p.FullName)) + ">";
+		public override string Name => genericType.Name;
+		public override string Namespace => genericType.Namespace;
+		public override Assembly Assembly => genericType.Assembly;
+		public override Module Module => genericType.Module;
+		public override Guid GUID => genericType.GUID;
+		public override bool IsSerializable => genericType.IsSerializable;
+		public override bool ContainsGenericParameters {
+			get {
+				for(int i = 0; i < genericParameters.Length; i++) {
+					if(genericParameters[i] == null || genericParameters[i].ContainsGenericParameters) {
+						return true;
+					}
+				}
+				return false;
+			}
+		}
+		public override Type[] GenericTypeArguments => genericParameters;
+		public override string FullName {
+			get {
+				if(ContainsGenericParameters) {
+					return null;
+				}
+				return genericType.FullName + "[" + string.Join(",", genericParameters.Select(p => "[" + (p.AssemblyQualifiedName ?? p.FullName ?? p.Name) + "]")) + "]";
+			}
+		}
+		public override string AssemblyQualifiedName {
+			get {
+				if(ContainsGenericParameters) {
+					return null;
+				}
+				return genericType.AssemblyQualifiedName;
+			}
+		}
+
+		public override bool Equals(object obj) {
+			if(ReferenceEquals(this, obj)) {
+				return true;
+			}
+			if(obj is GenericFakeType other) {
+				if(genericType != other.genericType || genericParameters.Length != other.genericParameters.Length) {
+					return false;
+				}
+				for(int i = 0; i < genericParameters.Length; i++) {
+					if(!Equals(genericParameters[i], other.genericParameters[i])) {
+						return false;
+					}
+				}
+				return true;
+			}
+			return false;
+		}
+
+		public override int GetHashCode() {
+			int hash = genericType.GetHashCode();
+			for(int i = 0; i < genericParameters.Length; i++) {
+				hash = hash * 31 + (genericParameters[i] != null ? genericParameters[i].GetHashCode() : 0);
+			}
+			return hash;
+		}
 
 		static BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
@@ -50,6 +107,122 @@ namespace MaxyGames.UNode {
 					return null;
 			}
 			return gType.MakeGenericType(pType);
+		}
+
+		private static Type FindGenericType(Type type, Type genericDefinition) {
+			if(type == null) {
+				return null;
+			}
+			if(type is GenericFakeType fakeType) {
+				return fakeType.genericType == genericDefinition ? fakeType : null;
+			}
+			if(type.IsGenericType && type.GetGenericTypeDefinition() == genericDefinition) {
+				return type;
+			}
+			var interfaces = type.GetInterfaces();
+			for(int i = 0; i < interfaces.Length; i++) {
+				var iface = interfaces[i];
+				if(iface.IsGenericType && iface.GetGenericTypeDefinition() == genericDefinition) {
+					return iface;
+				}
+			}
+			var baseType = type.BaseType;
+			while(baseType != null) {
+				if(baseType.IsGenericType && baseType.GetGenericTypeDefinition() == genericDefinition) {
+					return baseType;
+				}
+				baseType = baseType.BaseType;
+			}
+			return null;
+		}
+
+		private static bool IsTypeArgumentCompatible(Type parameter, Type argument) {
+			if(parameter == null || argument == null) {
+				return false;
+			}
+			if(parameter is GenericParameterType genericParameter) {
+				return genericParameter.parameter != null && genericParameter.parameter.IsValidTypeArgument(argument);
+			}
+			if(parameter is GenericFakeType parameterGeneric && argument is GenericFakeType argumentGeneric) {
+				if(parameterGeneric.genericType != argumentGeneric.genericType ||
+					parameterGeneric.genericParameters.Length != argumentGeneric.genericParameters.Length) {
+					return false;
+				}
+				for(int i = 0; i < parameterGeneric.genericParameters.Length; i++) {
+					if(!IsTypeArgumentCompatible(parameterGeneric.genericParameters[i], argumentGeneric.genericParameters[i])) {
+						return false;
+					}
+				}
+				return true;
+			}
+			if(parameter is ArrayFakeType parameterArray && argument is ArrayFakeType argumentArray) {
+				return IsTypeArgumentCompatible(parameterArray.GetElementType(), argumentArray.GetElementType());
+			}
+			return ReflectionUtils.IsTypeEqual(parameter, argument);
+		}
+
+		private bool IsCompatibleWith(Type constructedType) {
+			if(constructedType == null) {
+				return false;
+			}
+			var args = constructedType.GetGenericArguments();
+			if(args.Length != genericParameters.Length) {
+				return false;
+			}
+			for(int i = 0; i < args.Length; i++) {
+				if(!IsTypeArgumentCompatible(genericParameters[i], args[i])) {
+					return false;
+				}
+			}
+			return true;
+		}
+
+		public override bool IsInstanceOfType(object o) {
+			if(ContainsGenericParameters) {
+				return false;
+			}
+			return IsValueCompatible(o);
+		}
+
+		public override bool IsAssignableFrom(Type c) {
+			if(c == null) {
+				return false;
+			}
+			if(ReferenceEquals(this, c) || Equals(c)) {
+				return true;
+			}
+			return !ContainsGenericParameters && IsAssignableFromCompatible(c);
+		}
+
+		/// <summary>
+		/// Runtime compatibility check used by uNode conversion/type-checking.
+		/// </summary>
+		public bool IsValueCompatible(object o) {
+			if(o == null) {
+				return false;
+			}
+			var constructed = FindGenericType(o.GetType(), genericType);
+			return constructed != null && IsCompatibleWith(constructed);
+		}
+
+		/// <summary>
+		/// Runtime assignability check used by uNode conversion/type-checking.
+		/// </summary>
+		public bool IsAssignableFromCompatible(Type c) {
+			if(c == null) {
+				return false;
+			}
+			if(ReferenceEquals(this, c) || Equals(c)) {
+				return true;
+			}
+			if(c is GenericFakeType other) {
+				return other.genericType == genericType && IsCompatibleWith(other);
+			}
+			if(c is ArrayFakeType) {
+				return false;
+			}
+			var constructed = FindGenericType(c, genericType);
+			return constructed != null && IsCompatibleWith(constructed);
 		}
 
 		public override Type[] GetGenericArguments() {
@@ -147,7 +320,7 @@ namespace MaxyGames.UNode {
 		}
 
 		public override string ToString() {
-			return target.Name.Split('`')[0] + "<" + string.Join(", ", genericParameters.Select(t => t.ToString())) + ">";
+			return genericType.FullName + "[" + string.Join(",", genericParameters.Select(t => t.ToString())) + "]";
 		}
 
 		private static Type GetActualNativeType(Type type) {
@@ -580,13 +753,14 @@ namespace MaxyGames.UNode {
 				var arguments = type.GetGenericArguments();
 				var param = new Type[typeArguments.Length];
 				for(int i = 0; i < param.Length; i++) {
-					param[i] = ReflectionUtils.GetNativeType(typeArguments[i]);
+					if(typeArguments[i] is MissingType) {
+						//A missing type cannot be constructed into a native generic type; keep the generic type definition instead of logging an error.
+						return type;
+					}
+					param[i] = ReflectionUtils.GetNativeFallbackType(typeArguments[i]);
 					if(param[i] == null) {
-						param[i] = ReflectionUtils.GetDefaultConstraint(arguments[i]) ?? ReflectionUtils.GetDefaultConstraint(arguments[i], typeof(int));
-						if(param[i] == null) {
-							//Fail to get default constraint, so return the original type instead
-							return type;
-						}
+						//Fail to get default constraint, so return the original type instead
+						return type;
 					}
 				}
 				try {

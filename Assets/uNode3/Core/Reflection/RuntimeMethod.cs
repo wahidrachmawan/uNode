@@ -78,7 +78,7 @@ namespace MaxyGames.UNode {
 
 		public override MethodAttributes Attributes {
 			get {
-				if(owner.IsAbstract && owner.IsSealed) {
+				if(owner != null && owner.IsAbstract && owner.IsSealed) {
 					return MethodAttributes.Public | MethodAttributes.Static;
 				}
 				return MethodAttributes.Public;
@@ -90,9 +90,12 @@ namespace MaxyGames.UNode {
 
 		public override Type ReturnType => throw new NotImplementedException();
 
-		public override ICustomAttributeProvider ReturnTypeCustomAttributes => null;
+		private RuntimeReturnParameter returnParameter;
+		public override ParameterInfo ReturnParameter => returnParameter ?? (returnParameter = new RuntimeReturnParameter(this));
+		public override ICustomAttributeProvider ReturnTypeCustomAttributes => ReturnParameter;
 		public override RuntimeMethodHandle MethodHandle => default;
 		public override int MetadataToken => 0;
+		public override CallingConventions CallingConvention => IsStatic ? CallingConventions.Standard : CallingConventions.Standard | CallingConventions.HasThis;
 
 		public override MethodInfo GetBaseDefinition() {
 			return this;
@@ -114,8 +117,6 @@ namespace MaxyGames.UNode {
 			return false;
 		}
 
-		public override ParameterInfo ReturnParameter => null;
-
 		public override Type[] GetGenericArguments() {
 			return Type.EmptyTypes;
 		}
@@ -129,11 +130,11 @@ namespace MaxyGames.UNode {
 		}
 
 		public override MethodInfo GetGenericMethodDefinition() {
-			return null;
+			throw new InvalidOperationException($"Method: {Name} is not a generic method.");
 		}
 
 		public override MethodInfo MakeGenericMethod(params Type[] typeArguments) {
-			throw new NotSupportedException();
+			throw new InvalidOperationException($"Method: {Name} is not a generic method definition. MakeGenericMethod may only be called on a method for which MethodBase.IsGenericMethodDefinition is true.");
 		}
 	}
 }

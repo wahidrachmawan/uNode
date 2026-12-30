@@ -418,6 +418,25 @@ namespace MaxyGames.UNode.Editors.UIControl {
 			};
 		}
 
+		void AppendAutoCompleteTypeMenu(ContextualMenuPopulateEvent evt) {
+			evt.menu.AppendAction("Auto Complete Type...", (e) => {
+				AutoCompleteIntegration.OpenTypePicker(AutoCompleteIntegration.GetElementScreenRect(popupElement), member != null ? member.startType : null, type => {
+					uNodeEditorUtility.RegisterUndo(config.targetObject);
+					var newMember = new MemberData(type, MemberData.TargetType.Type);
+					if(member != null) {
+						member.CopyFrom(newMember);
+						config.OnValueChanged(member);
+					} else {
+						config.value = newMember;
+						config.OnValueChanged(newMember);
+					}
+					config.owner.OnValueChanged();
+					config.owner.MarkRepaint();
+					UpdateControl();
+				});
+			}, DropdownMenuAction.AlwaysEnabled);
+		}
+
 		private void BuildContextualMenu(ContextualMenuPopulateEvent evt) {
 			if(config.type != null) {
 				if(config.filter == null || !config.filter.SetMember && config.filter.IsValidTarget(MemberData.TargetType.Values)) {
@@ -479,6 +498,28 @@ namespace MaxyGames.UNode.Editors.UIControl {
 							UpdateControl();
 						}, DropdownMenuAction.AlwaysEnabled);
 					}
+				}
+			}
+			if(config.type == typeof(Type) || (config.filter != null && config.filter.OnlyGetType)) {
+				AppendAutoCompleteTypeMenu(evt);
+			}
+			if((config.filter == null || !config.filter.OnlyGetType) && member != null &&
+				member.targetType != MemberData.TargetType.Type &&
+				member.targetType != MemberData.TargetType.Values &&
+				member.targetType != MemberData.TargetType.Null &&
+				member.targetType != MemberData.TargetType.uNodeGenericParameter) {
+				var receiverType = AutoCompleteIntegration.GetReceiverType(member, config.filter);
+				if(receiverType != null) {
+					evt.menu.AppendAction("Auto Complete Member...", (e) => {
+						AutoCompleteIntegration.OpenMemberPicker(AutoCompleteIntegration.GetElementScreenRect(popupElement), receiverType, member, config.filter, newMember => {
+							uNodeEditorUtility.RegisterUndo(config.targetObject);
+							member.CopyFrom(newMember);
+							config.OnValueChanged(member);
+							config.owner.OnValueChanged();
+							config.owner.MarkRepaint();
+							UpdateControl();
+						});
+					}, DropdownMenuAction.AlwaysEnabled);
 				}
 			}
 			if(member.isTargeted) {

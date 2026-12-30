@@ -112,8 +112,8 @@ namespace MaxyGames.UNode.Editors {
 				portType = portData.portType;
 				if(refreshName) {
 					portName = ObjectNames.NicifyVariableName(portData.name);
-					tooltip = portData.tooltip;
 				}
+				tooltip = GetTooltip();
 			}
 			if(isValue) {
 				//portColor = new Color(0.09f, 0.7f, 0.4f);
@@ -1118,7 +1118,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public Type GetPortType() {
-			if(portType.IsByRef)
+			if(portType != null && portType.IsByRef)
 				return portType.GetElementType();
 			return portType;
 		}
@@ -1150,32 +1150,36 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public string GetTooltip() {
-			var str = portData.tooltip;
-			if(string.IsNullOrEmpty(str)) {
-				if(isFlow) {
-					if(direction == Direction.Input) {
-						if(this == owner.primaryInputFlow) {
-							return "Input flow to execute this node";
-						}
+			if(portData == null)
+				return string.Empty;
+			string text = portData.helpText;
+			if(!isFlow) {
+				string typeName = GetPortType()?.PrettyName(true);
+				if(!string.IsNullOrEmpty(typeName) && !string.Equals(text, typeName, StringComparison.Ordinal)) {
+					if(string.IsNullOrEmpty(text)) {
+						text = typeName;
 					}
-					else {
-						if(this == owner.primaryOutputFlow) {
-							return "Flow to execute on finish";
-						}
-					}
-				}
-				else {
-					if(direction == Direction.Input) {
-
-					}
-					else {
-						if(this == owner.primaryOutputValue) {
-							return "The result value";
-						}
+					else if(!text.Contains(typeName)) {
+						text = text + "\nType: " + typeName;
 					}
 				}
 			}
-			return str;
+			if(IsInput && portData.portValue != null && portData.portValue.isConnected) {
+				try {
+					var connection = portData.portValue.ValidConnections.FirstOrDefault();
+					var source = connection != null ? connection.Output : null;
+					if(source != null && source.node != null) {
+						string sourceTitle = uNodeEditorUtility.RemoveHTMLTag(source.node.GetTitle());
+						if(!string.IsNullOrEmpty(sourceTitle)) {
+							text = (text ?? string.Empty) + "\nFrom: " + sourceTitle;
+						}
+					}
+				}
+				catch {
+					// ignore broken connections
+				}
+			}
+			return text ?? string.Empty;
 		}
 
 		public string GetPrettyName() {

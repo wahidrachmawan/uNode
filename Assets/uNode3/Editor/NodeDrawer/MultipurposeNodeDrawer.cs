@@ -431,6 +431,7 @@ namespace MaxyGames.UNode.Editors.Drawer {
 										uNodeEditorUtility.GetTypeIcon(p.Type)),
 									EditorStyles.boldLabel);
 							}
+							DrawChangeGenericArguments(node, member, reference);
 							return;
 						}
 						break;
@@ -671,6 +672,36 @@ namespace MaxyGames.UNode.Editors.Drawer {
 					}
 					EditorGUILayout.EndHorizontal();
 				}
+			}
+		}
+
+		static void DrawChangeGenericArguments(NodeObject node, MultipurposeMember target, Function function) {
+			if(function.genericParameters == null || function.genericParameters.Length == 0)
+				return;
+			var item = target.target.startItem;
+			if(item == null)
+				return;
+			if(item.genericArguments == null || item.genericArguments.Length != function.genericParameters.Length) {
+				item.genericArguments = new TypeData[function.genericParameters.Length];
+				for(int i = 0; i < item.genericArguments.Length; i++) {
+					item.genericArguments[i] = MemberDataUtility.GetTypeData(function.genericParameters[i].value);
+				}
+			}
+			for(int x = 0; x < function.genericParameters.Length; x++) {
+				int index = x;
+				var gp = function.genericParameters[index];
+				var currentType = MemberDataUtility.GetGenericArgumentType(item.genericArguments[index]);
+				FilterAttribute fil = new FilterAttribute() {
+					OnlyGetType = true,
+				};
+				fil.ToFilterGenericConstraints(gp.genericType);
+				uNodeGUIUtility.EditType(currentType, new GUIContent(gp.name), type => {
+					uNodeEditorUtility.RegisterUndo(node.GetUnityObject());
+					item.genericArguments[index] = MemberDataUtility.GetTypeData(type);
+					target.target.ResetCache();
+					node.Register();
+					uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
+				}, filter: fil, targetObject: node);
 			}
 		}
 

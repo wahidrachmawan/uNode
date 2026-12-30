@@ -149,16 +149,28 @@ namespace MaxyGames.UNode {
 			if(nativeInstance != null) {
 				return nativeInstance.InvokeFunction(name, parameters, values);
 			}
+			return InvokeFunctionInternal(name, null, parameters, values);
+		}
+
+		public override object InvokeFunction(string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			EnsureInitialized();
+			if(nativeInstance != null) {
+				return nativeInstance.InvokeFunction(name, genericArguments, parameters, values);
+			}
+			return InvokeFunctionInternal(name, genericArguments, parameters, values);
+		}
+
+		private object InvokeFunctionInternal(string name, Type[] genericArguments, Type[] parameters, object[] values) {
 			if(values != null) {
 				for(int i = 0; i < values.Length; i++) {
 					values[i] = uNodeHelper.GetActualRuntimeValue(values[i]);
 				}
 			}
-			var reference = Instance.graph.GetFunction(name, parameters);
+			var reference = Instance.graph.GetFunction(name, genericArguments != null ? genericArguments.Length : 0, parameters);
 			if(reference == null) {
 				throw new Exception($"Function: {name} was not found on graph: {OriginalGraph}");
 			}
-			return reference.Invoke(Instance, values);
+			return reference.Invoke(Instance, genericArguments, values);
 		}
 
 		public override void SetProperty(string name, object value, char @operator) {

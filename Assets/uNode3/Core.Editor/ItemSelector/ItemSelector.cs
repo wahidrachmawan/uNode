@@ -148,6 +148,9 @@ namespace MaxyGames.UNode.Editors {
 					if (!(filter.CanSelectType && filter.UnityReference)) {
 						return false;
 					}
+					if (filter.OnlyGetType) {
+						return filter.IsValidType(item.genericType);
+					}
 					return filter.IsValidType(typeof(System.Type));
 				}
 				return true;

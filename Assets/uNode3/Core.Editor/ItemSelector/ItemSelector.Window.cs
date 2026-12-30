@@ -110,6 +110,35 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		void OpenTypeCompletion(Rect anchorRect) {
+			string initialText = editorData.searchString ?? string.Empty;
+			AutoCompleteWindow.CreateWindow(uNodeGUIUtility.GUIToScreenRect(anchorRect), items => {
+				var member = CompletionEvaluator.CompletionsToMemberData(items);
+				if(member != null && member.startType != null) {
+					editorData.Select(member);
+					return true;
+				}
+				return false;
+			}, AutoCompleteIntegration.ForTypePicker(), initialText);
+		}
+
+		Type GetAutoCompleteReceiverType() {
+			if(filter == null) {
+				return null;
+			}
+			if(filter.Types != null && filter.Types.Count > 0) {
+				return filter.Types[0];
+			}
+			return filter.GetActualType();
+		}
+
+		void OpenMemberCompletion(Rect anchorRect, Type receiverType) {
+			string initialText = editorData.searchString ?? string.Empty;
+			AutoCompleteIntegration.OpenMemberPicker(uNodeGUIUtility.GUIToScreenRect(anchorRect), receiverType, null, filter, member => {
+				editorData.Select(member);
+			}, initialText);
+		}
+
 		void DrawToolbar() {
 			if(canSearch) {
 				Rect rect = uNodeGUIUtility.GetRectCustomHeight(17);
@@ -120,9 +149,25 @@ namespace MaxyGames.UNode.Editors {
 						_hasFocus = true;
 					}
 				}
-				var search = editorData.searchField.OnToolbarGUI(editorData.searchString);
-				if(search != editorData.searchString) {
-					editorData.searchString = search;
+				using(new EditorGUILayout.HorizontalScope()) {
+					var search = editorData.searchField.OnToolbarGUI(editorData.searchString);
+					if(search != editorData.searchString) {
+						editorData.searchString = search;
+					}
+					if(filter != null) {
+						Rect acRect = GUILayoutUtility.GetRect(28, 17, GUILayout.ExpandWidth(false));
+						if(GUI.Button(acRect, new GUIContent("AC", filter.OnlyGetType ? "Auto Complete Type..." : "Auto Complete Member..."), EditorStyles.miniButton)) {
+							if(filter.OnlyGetType) {
+								OpenTypeCompletion(acRect);
+							}
+							else {
+								var receiverType = GetAutoCompleteReceiverType();
+								if(receiverType != null) {
+									OpenMemberCompletion(acRect, receiverType);
+								}
+							}
+						}
+					}
 				}
 				if(displayDefaultItem && !filter.OnlyGetType) {
 					editorData.searchFilter = (SearchFilter)GUI.Toolbar(uNodeGUIUtility.GetRectCustomHeight(17), (int)editorData.searchFilter, Enum.GetNames(typeof(SearchFilter)), EditorStyles.radioButton);

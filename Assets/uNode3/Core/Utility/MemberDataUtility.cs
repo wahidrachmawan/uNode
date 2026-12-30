@@ -39,12 +39,17 @@ namespace MaxyGames.UNode {
 				name = function.name,
 				reference = new FunctionRef(function),
 			};
-			if(function.genericParameters.Length > 0) {
-				throw new System.Exception("Can't Add Function with generic parameter, try using Add Value Node or manually select function");
+			GenericParameterData[] genericParamArgs = function.genericParameters;
+			if(genericParamArgs.Length > 0) {
+				TypeData[] param = new TypeData[genericParamArgs.Length];
+				for(int i = 0; i < genericParamArgs.Length; i++) {
+					param[i] = GetTypeData(genericParamArgs[i].value);
+				}
+				data.genericArguments = param;
 			}
 			var paramsInfo = function.parameters;
 			if(paramsInfo.Count > 0) {
-				data.parameters = ParameterDataToTypeDatas(paramsInfo, null);
+				data.parameters = ParameterDataToTypeDatas(paramsInfo, genericParamArgs);
 			}
 			return data;
 		}
@@ -157,6 +162,9 @@ namespace MaxyGames.UNode {
 				}
 				else {
 					name = "$" + type.Name;
+					if(type is GenericParameterType genericParameterType && genericParameterType.owner != null) {
+						data.reference = new FunctionRef(genericParameterType.owner);
+					}
 				}
 			}
 			else if(type is RuntimeType) {
@@ -239,7 +247,11 @@ namespace MaxyGames.UNode {
 
 		public static TypeData GetTypeData(MemberData member) {
 			if(member.targetType == MemberData.TargetType.uNodeGenericParameter) {
-				return new TypeData("$" + member.name);
+				var genericData = new TypeData("$" + member.name);
+				if(member.startItem != null && member.startItem.reference != null) {
+					genericData.reference = member.startItem.reference;
+				}
+				return genericData;
 			}
 			Type type = member.Get<Type>(null);
 			TypeData data = new TypeData();
@@ -354,33 +366,251 @@ namespace MaxyGames.UNode {
 			if(genericParameters == null) {
 				genericParameters = new GenericParameterData[0];
 			}
+			string[] genericNames = genericParameters.Length > 0 ? genericParameters.Select(p => p.name).ToArray() : null;
 			TypeData[] paramData = new TypeData[parameters.Count];
 			for(int x = 0; x < parameters.Count; x++) {
-				if(parameters[x].type.isNative) {
-					paramData[x] = new TypeData() { name = parameters[x].type.type.FullName };
+				var serializedType = parameters[x].type;
+				if(serializedType != null && serializedType.typeKind == SerializedTypeKind.GenericParameter) {
+					paramData[x] = CreateGenericParameterTypeData(serializedType.typeName, genericNames);
+					continue;
+				}
+				if(serializedType != null && serializedType.isNative) {
+					paramData[x] = new TypeData() { name = serializedType.type.FullName };
 				}
 				else {
-					var type = parameters[x].type.type;
-					if(type is IRuntimeMemberWithRef runtimeRefType) {
+					var type = serializedType?.type;
+					if(type == null) {
+						paramData[x] = new TypeData() { name = typeof(object).FullName };
+					}
+					else if(type is IRuntimeMemberWithRef runtimeRefType) {
 						paramData[x] = new TypeData() {
 							name = RUNTIME_ID,
 							reference = runtimeRefType.GetReference()
 						};
 					}
 					else if(type is IFakeType) {
-						paramData[x] = GetTypeData(type, null);
+						paramData[x] = GetTypeData(type, genericNames);
+					}
+					else if(type.IsGenericParameter || (type.IsArray && type.GetElementType().IsGenericParameter)) {
+						paramData[x] = CreateGenericParameterTypeData(type.Name, genericNames);
 					}
 					else {
-						//TODO: Generic Type
-						//paramData[x] = new TypeData(
-						//	"#" + GetGenericIndex(parameters[x].type.name,
-						//	genericParameters.Select(it => it.name).ToArray())
-						//);
-						throw new Exception("Unsupported RuntimeType: " + type);
+						paramData[x] = GetTypeData(type, genericNames);
 					}
 				}
 			}
 			return paramData;
+		}
+
+		internal static string StripArraySuffix(string name, out int arrayCount) {
+			arrayCount = 0;
+			if(string.IsNullOrEmpty(name)) {
+				return name;
+			}
+			while(name.EndsWith("[]")) {
+				name = name.Substring(0, name.Length - 2);
+				arrayCount++;
+			}
+			return name;
+		}
+
+		internal static bool TryParseGenericParameterName(string typeName, out string name, out int arrayCount) {
+			arrayCount = 0;
+			name = null;
+			if(string.IsNullOrEmpty(typeName) || typeName[0] != '$') {
+				return false;
+			}
+			name = StripArraySuffix(typeName.Substring(1), out arrayCount);
+			return true;
+		}
+
+		private static TypeData CreateGenericParameterTypeData(string typeName, string[] genericNames) {
+			if(string.IsNullOrEmpty(typeName)) {
+				return new TypeData("$T");
+			}
+			string n = StripArraySuffix(typeName, out _);
+			string suffix = typeName.Substring(n.Length);
+			if(genericNames != null) {
+				for(int i = 0; i < genericNames.Length; i++) {
+					if(genericNames[i] == n) {
+						return new TypeData("#" + i + suffix);
+					}
+				}
+			}
+			return new TypeData("$" + n + suffix);
+		}
+
+		/// <summary>
+		/// Resolve a TypeData that represents a generic parameter (e.g. $T or $T[]) to its GenericParameterType.
+		/// </summary>
+		public static Type GetGenericParameterType(TypeData typeData) {
+			if(typeData == null || !TryParseGenericParameterName(typeData.name, out string name, out int array)) {
+				return null;
+			}
+			var data = FindGenericData(name, typeData.reference);
+			if(data == null) {
+				return null;
+			}
+			Type t = data.genericType;
+			while(array > 0) {
+				t = ReflectionUtils.MakeArrayType(t);
+				array--;
+			}
+			return t;
+		}
+
+		/// <summary>
+		/// Resolve a generic argument TypeData, preserving generic parameter references (e.g. T) instead of the erased constraint type.
+		/// </summary>
+		public static Type GetGenericArgumentType(TypeData typeData) {
+			if(typeData == null) {
+				return null;
+			}
+			if(TryParseGenericParameterName(typeData.name, out string name, out int array)) {
+				var data = FindGenericData(name, typeData.reference);
+				Type t = data?.genericType ?? typeof(object);
+				while(array > 0) {
+					t = ReflectionUtils.MakeArrayType(t);
+					array--;
+				}
+				return t;
+			}
+			return GetParameterType(typeData, null, false, true);
+		}
+
+		public static Type[] GetGenericArgumentTypes(MemberData.ItemData item) {
+			if(item == null || item.genericArguments == null || item.genericArguments.Length == 0) {
+				return Type.EmptyTypes;
+			}
+			Type[] result = new Type[item.genericArguments.Length];
+			for(int i = 0; i < result.Length; i++) {
+				result[i] = GetGenericArgumentType(item.genericArguments[i]);
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// Substitute generic parameter types in a declared type with the given generic arguments.
+		/// </summary>
+		public static Type SubstituteType(Type declaredType, Type[] genericArguments) {
+			if(declaredType == null) {
+				return null;
+			}
+			if(declaredType.IsByRef) {
+				return SubstituteType(declaredType.GetElementType(), genericArguments).MakeByRefType();
+			}
+			if(declaredType.IsArray) {
+				return ReflectionUtils.MakeArrayType(SubstituteType(declaredType.GetElementType(), genericArguments));
+			}
+			if(declaredType is GenericParameterType genericParameterType) {
+				int index = genericParameterType.GenericParameterPosition;
+				if(genericArguments != null && index >= 0 && index < genericArguments.Length && genericArguments[index] != null) {
+					return genericArguments[index];
+				}
+				return genericParameterType.BaseType;
+			}
+			if(declaredType.IsGenericParameter) {
+				int index = declaredType.GenericParameterPosition;
+				if(genericArguments != null && index >= 0 && index < genericArguments.Length && genericArguments[index] != null) {
+					return genericArguments[index];
+				}
+				return declaredType;
+			}
+			if(declaredType.IsGenericType && genericArguments != null && genericArguments.Length > 0) {
+				var args = declaredType.GetGenericArguments();
+				bool changed = false;
+				var newArgs = new Type[args.Length];
+				for(int i = 0; i < args.Length; i++) {
+					newArgs[i] = SubstituteType(args[i], genericArguments);
+					if(newArgs[i] != args[i]) {
+						changed = true;
+					}
+				}
+				if(changed) {
+					var definition = declaredType.GetGenericTypeDefinition();
+					if(definition != null) {
+						return ReflectionUtils.MakeGenericType(definition, newArgs);
+					}
+				}
+			}
+			return declaredType;
+		}
+
+		/// <summary>
+		/// Resolve generic parameter types in a runtime type using the current flow's generic arguments.
+		/// </summary>
+		public static Type ResolveRuntimeType(Type type, Flow flow) {
+			if(type == null || !type.ContainsGenericParameters) {
+				return type;
+			}
+			var genericArguments = flow?.graphRunner?.genericArguments;
+			if(genericArguments != null && genericArguments.Length > 0) {
+				type = SubstituteType(type, genericArguments);
+			}
+			if(type is GenericParameterType genericParameterType) {
+				var boundType = flow != null ? flow.GetGenericArgument(genericParameterType.parameter) : null;
+				if(boundType != null) {
+					return boundType;
+				}
+				var baseType = genericParameterType.BaseType;
+				return baseType != null && baseType != typeof(object) ? baseType : typeof(object);
+			}
+			if(type.ContainsGenericParameters) {
+				return ReflectionUtils.GetNativeType(type) ?? typeof(object);
+			}
+			return type;
+		}
+
+		/// <summary>
+		/// Resolve a generic parameter type to its constraint type (or object when unconstrained).
+		/// </summary>
+		public static Type ResolveGenericConstraintType(Type type) {
+			int guard = 0;
+			while(type is GenericParameterType genericParameterType && guard++ < 32) {
+				var baseType = genericParameterType.BaseType;
+				if(baseType == null || baseType == type) {
+					break;
+				}
+				type = baseType;
+			}
+			return type ?? typeof(object);
+		}
+
+		/// <summary>
+		/// Replace generic parameter references inside a TypeData with their constraint type (or object).
+		/// </summary>
+		public static bool ResolveGenericTypeDataToConstraint(TypeData data) {
+			if(data == null) {
+				return false;
+			}
+			bool changed = false;
+			if(!string.IsNullOrEmpty(data.name) && (data.name[0] == '$' || data.name[0] == '#')) {
+				bool isGenericParameter = data.name[0] == '$';
+				string n = StripArraySuffix(data.name.Substring(1), out int array);
+				Type resolved = typeof(object);
+				if(isGenericParameter) {
+					var genericData = FindGenericData(n, data.reference);
+					if(genericData != null) {
+						resolved = ResolveGenericConstraintType(genericData.value);
+					}
+				}
+				while(array > 0) {
+					resolved = ReflectionUtils.MakeArrayType(resolved);
+					array--;
+				}
+				data.name = resolved.FullName ?? resolved.Name;
+				data.reference = null;
+				data.parameters = null;
+				changed = true;
+			}
+			if(data.parameters != null) {
+				for(int i = 0; i < data.parameters.Length; i++) {
+					if(ResolveGenericTypeDataToConstraint(data.parameters[i])) {
+						changed = true;
+					}
+				}
+			}
+			return changed;
 		}
 
 		/// <summary>
@@ -466,12 +696,7 @@ namespace MaxyGames.UNode {
 		/// <param name="targets"></param>
 		/// <returns></returns>
 		public static string GetGenericName(TypeData genericData) {
-			int array = 0;
-			string n = genericData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(genericData.name, out int array);
 			System.Type t = null;
 			if(n[0] == '$') {
 				n = n.Remove(0, 1);
@@ -511,12 +736,7 @@ namespace MaxyGames.UNode {
 		/// <param name="types"></param>
 		/// <returns></returns>
 		public static string GetParameterName(TypeData genericData, IList<string> types = null) {
-			int array = 0;
-			string n = genericData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(genericData.name, out int array);
 			Type t = null;
 			switch(n[0]) {
 				case '$': {//For generic param
@@ -605,12 +825,7 @@ namespace MaxyGames.UNode {
 		/// <param name="targets"></param>
 		/// <returns></returns>
 		public static string GetRichGenericName(TypeData genericData) {
-			int array = 0;
-			string n = genericData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(genericData.name, out int array);
 			System.Type t = null;
 			if(n[0] == '$') {
 				n = n.Remove(0, 1);
@@ -655,12 +870,7 @@ namespace MaxyGames.UNode {
 		/// <param name="types"></param>
 		/// <returns></returns>
 		public static string GetRichParameterName(TypeData genericData, IList<string> types = null) {
-			int array = 0;
-			string n = genericData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(genericData.name, out int array);
 			Type t = null;
 			switch(n[0]) {
 				case '$': {//For generic param
@@ -873,20 +1083,15 @@ namespace MaxyGames.UNode {
 		/// <param name="types"></param>
 		/// <param name="targets"></param>
 		/// <returns></returns>
-		public static Type GetParameterType(TypeData typeData, IList<Type> types = null, bool throwError = true) {
-			int array = 0;
-			string n = typeData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+		public static Type GetParameterType(TypeData typeData, IList<Type> types = null, bool throwError = true, bool preferGenericParameter = false) {
+			string n = StripArraySuffix(typeData.name, out int array);
 			Type t = null;
 			switch(n[0]) {
 				case '$': {//For generic param
 					n = n.Remove(0, 1);
 					GenericParameterData data = FindGenericData(n, typeData.reference);
 					if(data != null) {
-						t = data.value;
+						t = preferGenericParameter ? (Type)data.genericType : data.value;
 					}
 					else {
 						t = typeof(object);
@@ -933,7 +1138,7 @@ namespace MaxyGames.UNode {
 					if(t.IsGenericTypeDefinition && typeData.parameters != null && typeData.parameters.Length > 0) {
 						Type[] T = new Type[typeData.parameters.Length];
 						for(int i = 0; i < typeData.parameters.Length; i++) {
-							T[i] = GetParameterType(typeData.parameters[i], types, throwError);
+							T[i] = GetParameterType(typeData.parameters[i], types, throwError, preferGenericParameter);
 						}
 						t = ReflectionFaker.FakeGenericType(t, T);
 						while(array > 0) {
@@ -945,10 +1150,10 @@ namespace MaxyGames.UNode {
 					break;
 				}
 				case '?': {//Array runtime type
-					return ReflectionUtils.MakeArrayType(GetParameterType(typeData.parameters[0], types, throwError));
+					return ReflectionUtils.MakeArrayType(GetParameterType(typeData.parameters[0], types, throwError, preferGenericParameter));
 				}
 				case '&': {//By Ref Type
-					return GetParameterType(typeData.parameters[0], types, throwError)?.MakeByRefType();
+					return GetParameterType(typeData.parameters[0], types, throwError, preferGenericParameter)?.MakeByRefType();
 				}
 				default: {
 					t = TypeSerializer.Deserialize(n, throwError);
@@ -963,12 +1168,12 @@ namespace MaxyGames.UNode {
 			if(t.IsGenericTypeDefinition && typeData.parameters != null && typeData.parameters.Length > 0) {
 				Type[] T = new Type[typeData.parameters.Length];
 				for(int i = 0; i < typeData.parameters.Length; i++) {
-					T[i] = GetParameterType(typeData.parameters[i], types, throwError);
+					T[i] = GetParameterType(typeData.parameters[i], types, throwError, preferGenericParameter);
 				}
-				t = t.MakeGenericType(T);
+				t = ReflectionUtils.MakeGenericType(t, T);
 			}
 			while(array > 0) {
-				t = t.MakeArrayType();
+				t = ReflectionUtils.MakeArrayType(t);
 				array--;
 			}
 			return t;
@@ -982,12 +1187,7 @@ namespace MaxyGames.UNode {
 		/// <param name="targets"></param>
 		/// <returns></returns>
 		public static System.Type GetParameterType(TypeData typeData, IList<GenericParameterData> types) {
-			int array = 0;
-			string n = typeData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(typeData.name, out int array);
 			System.Type t = null;
 			switch(n[0]) {
 				case '$': {//For generic param
@@ -1083,12 +1283,10 @@ namespace MaxyGames.UNode {
 		public static GenericParameterData FindGenericData(string name, BaseReference reference) {
 			if(reference == null)
 				return null;
-			if(reference is FunctionRef) {
-				var function = (reference as FunctionRef).reference;
-				return function.GetGenericParameter(name);
+			if(reference is FunctionRef functionRef) {
+				return functionRef.reference?.GetGenericParameter(name);
 			}
-			else if(reference is IGenericParameterSystem) {
-				var system = reference as IGenericParameterSystem;
+			if(reference is IGenericParameterSystem system) {
 				return system.GetGenericParameter(name);
 			}
 			return null;
@@ -1100,12 +1298,7 @@ namespace MaxyGames.UNode {
 		/// <param name="genericData"></param>
 		/// <returns></returns>
 		public static System.Type GetGenericType(TypeData genericData, bool throwError = true) {
-			int array = 0;
-			string n = genericData.name;
-			while(n.EndsWith("[]")) {
-				n = n.Remove(n.Length - 2);
-				array++;
-			}
+			string n = StripArraySuffix(genericData.name, out int array);
 			System.Type t = null;
 			switch(genericData.name[0]) {
 				case '$': {//For generic param

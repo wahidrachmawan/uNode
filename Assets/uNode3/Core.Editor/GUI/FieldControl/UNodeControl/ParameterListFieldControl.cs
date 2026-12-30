@@ -46,7 +46,7 @@ namespace MaxyGames.UNode.Editors.Control {
 								parameter.type = type;
 								onChanged(fieldValue);
 								uNodeGUIUtility.GUIChangedMajor(settings?.unityObject);
-							}, null, settings?.unityObject);
+							}, null, uNodeGUIUtility.GetSafeTargetObject(settings?.parentValue) ?? settings?.unityObject);
 						pos.y += EditorGUIUtility.singleLineHeight;
 						uNodeGUIUtility.EditValue(
 							new Rect(pos.x, pos.y, pos.width, EditorGUIUtility.singleLineHeight),

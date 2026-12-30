@@ -19,6 +19,7 @@ namespace MaxyGames.UNode.Editors {
 		private UGraphView m_GraphView;
 
 		private static Vector3[] s_CachedRect = new Vector3[4];
+		private const float ContentInset = 6f;
 
 		private int paddingTop => (int)resolvedStyle.paddingTop;
 		private int paddingLeft => (int)resolvedStyle.paddingLeft;
@@ -55,6 +56,16 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		private static Color MinimapNodeFallback {
+			get {
+				var theme = UIElementUtility.Theme;
+				if(theme != null && theme.visual == EditorThemeVisualMode.Light) {
+					return new Color32(0x8a, 0x8a, 0x8a, 255);
+				}
+				return new Color32(0x6b, 0x6b, 0x6b, 255);
+			}
+		}
+
 		public MinimapView() {
 			capabilities = Capabilities.Movable;
 			m_Dragger = new Dragger {
@@ -70,6 +81,14 @@ namespace MaxyGames.UNode.Editors {
 			RegisterCallback<MouseDownEvent>(OnMouseDown);
 			this.AddManipulator(new ContextualMenuManipulator(BuildContextualMenu));
 			this.AddStyleSheet("uNodeStyles/Minimap");
+			if(UIElementUtility.Theme != null && UIElementUtility.Theme.visual == EditorThemeVisualMode.Light) {
+				style.backgroundColor = new Color(1f, 1f, 1f, 0.92f);
+				var borderColor = new Color(0xb5 / 255f, 0xb5 / 255f, 0xb5 / 255f, 1f);
+				style.borderTopColor = borderColor;
+				style.borderRightColor = borderColor;
+				style.borderBottomColor = borderColor;
+				style.borderLeftColor = borderColor;
+			}
 			minimapType = UIElementUtility.Theme.minimapType;
 			var rect = UIElementUtility.Theme.minimapPosition;
 			style.left = rect.x;
@@ -195,15 +214,17 @@ namespace MaxyGames.UNode.Editors {
 			Matrix4x4 worldTransform = container.worldTransform;
 			float m = worldTransform.m00;
 			Rect rect = RectUtils.Encompass(m_ContentRect, m_ViewportRect);
-			float factor = (layout.width - paddingLeft - paddingRight) / rect.width;
+			float innerWidth = layout.width - paddingLeft - paddingRight - ContentInset * 2f;
+			float innerHeight = layout.height - paddingTop - paddingBottom - ContentInset * 2f;
+			float factor = innerWidth / rect.width;
 			ChangeToMiniMapCoords(ref rect, factor, Vector3.zero);
-			Vector3 translation = new Vector3(paddingLeft - rect.x, paddingTop - rect.y);
+			Vector3 translation = new Vector3(paddingLeft + ContentInset - rect.x, paddingTop + ContentInset - rect.y);
 			ChangeToMiniMapCoords(ref m_ViewportRect, factor, translation);
 			ChangeToMiniMapCoords(ref m_ContentRect, factor, translation);
-			if(rect.height > layout.height - paddingTop - paddingBottom) {
-				float num = (layout.height - paddingTop - paddingBottom) / rect.height;
-				float num2 = (layout.width - paddingLeft - paddingRight - rect.width * num) / 2f;
-				float num3 = paddingTop - (rect.y + translation.y) * num;
+			if(rect.height > innerHeight) {
+				float num = innerHeight / rect.height;
+				float num2 = (innerWidth - rect.width * num) / 2f;
+				float num3 = paddingTop + ContentInset - (rect.y + translation.y) * num;
 				m_ContentRect.width *= num;
 				m_ContentRect.height *= num;
 				m_ContentRect.x *= num;
@@ -267,6 +288,9 @@ namespace MaxyGames.UNode.Editors {
 			public Color color;
 			public Rect position;
 			public bool selected;
+			public UNodeView view;
+			public bool region;
+			public bool searchMatch;
 		}
 		private List<ViewData> views = new(256);
 
@@ -281,6 +305,10 @@ namespace MaxyGames.UNode.Editors {
 				hasCalculated = true;
 				CalculateRects(contentViewContainer);
 				views.Clear();
+				HashSet<UNodeView> searchMatches = null;
+				if(graphView.searchedNodes != null && graphView.searchedNodes.Count > 0) {
+					searchMatches = new HashSet<UNodeView>(graphView.searchedNodes);
+				}
 				foreach(var elem in graphView.nodeViews) {
 					if(elem == null || elem.isBlock)
 						continue;
@@ -288,6 +316,9 @@ namespace MaxyGames.UNode.Editors {
 					c.a = editorData.minimapOpacity;
 					views.Add(new ViewData() {
 						selected = elem.selected,
+						view = elem,
+						region = elem is RegionNodeView,
+						searchMatch = searchMatches != null && searchMatches.Contains(elem),
 						color = c,
 						position = CalculateElementRect(elem)
 					});
@@ -295,7 +326,8 @@ namespace MaxyGames.UNode.Editors {
 				foreach(var node in graphView.DeferredNodeObjects) {
 					if(node == null || !node.IsValid || graphView.nodeViewsPerNode.ContainsKey(node))
 						continue;
-					var c = new Color(0.42f, 0.42f, 0.42f, editorData.minimapOpacity);
+					var c = MinimapNodeFallback;
+					c.a = editorData.minimapOpacity;
 					views.Add(new ViewData() {
 						selected = graphView.graphData.selectedNodes.Contains(node),
 						color = c,
@@ -303,7 +335,23 @@ namespace MaxyGames.UNode.Editors {
 					});
 				}
 			}
+			// Regions behind nodes.
 			foreach(var view in views) {
+				if(!view.region)
+					continue;
+				Rect rect = view.position;
+				var fill = view.color;
+				fill.a = Mathf.Clamp01(editorData.minimapOpacity * 0.45f);
+				var outline = view.color;
+				outline.a = Mathf.Clamp01(editorData.minimapOpacity * 0.9f);
+				FillRect(rect, fill, outline);
+				if(view.view != null ? view.view.selected : view.selected) {
+					DrawRectangleOutline(rect, editorData.minimapSelectedNodeColor);
+				}
+			}
+			foreach(var view in views) {
+				if(view.region)
+					continue;
 				var c = view.color;
 				c.a = editorData.minimapOpacity;
 				Rect rect = view.position;
@@ -313,29 +361,16 @@ namespace MaxyGames.UNode.Editors {
 				s_CachedRect[2].Set(rect.xMax, rect.yMax, 0f);
 				s_CachedRect[3].Set(rect.xMin, rect.yMax, 0f);
 				Handles.DrawSolidRectangleWithOutline(s_CachedRect, c, c);
-				if(view.selected) {
+				bool selected = view.view != null ? view.view.selected : view.selected;
+				if(view.searchMatch) {
+					DrawRectangleOutline(rect, editorData.minimapSearchMatchColor);
+				}
+				else if(selected) {
 					DrawRectangleOutline(rect, editorData.minimapSelectedNodeColor);
 				}
 			}
 
-			//CalculateRects(contentViewContainer);
-			//foreach(var elem in graphView.nodeViews) {
-			//	if(elem == null || elem.isBlock)
-			//		continue;
-			//	var c = elem.elementTypeColor;
-			//	c.a = editorData.minimapOpacity;
-			//	Rect rect = CalculateElementRect(elem);
-			//	Handles.color = c;
-			//	s_CachedRect[0].Set(rect.xMin, rect.yMin, 0f);
-			//	s_CachedRect[1].Set(rect.xMax, rect.yMin, 0f);
-			//	s_CachedRect[2].Set(rect.xMax, rect.yMax, 0f);
-			//	s_CachedRect[3].Set(rect.xMin, rect.yMax, 0f);
-			//	Handles.DrawSolidRectangleWithOutline(s_CachedRect, c, c);
-			//	if(elem.selected) {
-			//		DrawRectangleOutline(rect, editorData.minimapSelectedNodeColor);
-			//	}
-			//}
-
+			FillRect(m_ViewportRect, editorData.minimapViewportFillColor, editorData.minimapViewportFillColor);
 			DrawRectangleOutline(m_ViewportRect, editorData.minimapViewportColor);
 			Handles.color = color;
 			{//Layout
@@ -384,6 +419,14 @@ namespace MaxyGames.UNode.Editors {
 			Handles.color = color;
 			Handles.DrawPolyLine(new Vector3(rect.x, rect.y, 0f), new Vector3(rect.x + rect.width, rect.y, 0f), new Vector3(rect.x + rect.width, rect.y + rect.height, 0f), new Vector3(rect.x, rect.y + rect.height, 0f), new Vector3(rect.x, rect.y, 0f));
 			Handles.color = color2;
+		}
+
+		private void FillRect(Rect rect, Color fill, Color outline) {
+			s_CachedRect[0].Set(rect.xMin, rect.yMin, 0f);
+			s_CachedRect[1].Set(rect.xMax, rect.yMin, 0f);
+			s_CachedRect[2].Set(rect.xMax, rect.yMax, 0f);
+			s_CachedRect[3].Set(rect.xMin, rect.yMax, 0f);
+			Handles.DrawSolidRectangleWithOutline(s_CachedRect, fill, outline);
 		}
 
 		private void EatMouseDown(MouseDownEvent e) {
@@ -473,6 +516,15 @@ namespace MaxyGames.UNode.Editors {
 					});
 					item.Every(16);
 				}
+				e.StopPropagation();
+			}
+			else if((capabilities & Capabilities.Movable) == 0 && m_ContentRect.width > 0 && m_ContentRect.height > 0 && m_ContentRectLocal.width > 0 && m_ContentRectLocal.height > 0) {
+				Vector2 local = e.localMousePosition;
+				float worldX = m_ContentRectLocal.x + (local.x - m_ContentRect.x) * m_ContentRectLocal.width / m_ContentRect.width;
+				float worldY = m_ContentRectLocal.y + (local.y - m_ContentRect.y) * m_ContentRectLocal.height / m_ContentRect.height;
+				float zoom = Mathf.Max(gView.scale, 0.01f);
+				var size = gView.layout.size;
+				((UGraphView)gView).UpdatePosition(new Vector3(worldX - size.x / (2f * zoom), worldY - size.y / (2f * zoom), 0f), zoom);
 				e.StopPropagation();
 			}
 

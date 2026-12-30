@@ -854,6 +854,10 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public override bool CreateNewFunction(Vector2 mousePosition, Action postAction) {
+			void Changed() {
+				GraphChanged();
+				postAction?.Invoke();
+			}
 			GenericMenu menu = new GenericMenu();
 			var graph = graphData.graph;
 			menu.AddItem(new GUIContent("Add new"), false, () => {
@@ -866,7 +870,7 @@ namespace MaxyGames.UNode.Editors {
 						CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, f), true);
 					});
 				});
-				GraphChanged();
+				Changed();
 			});
 			menu.AddItem(new GUIContent("Add new coroutine"), false, () => {
 				uNodeEditorUtility.RegisterUndo(base.graph);
@@ -878,14 +882,13 @@ namespace MaxyGames.UNode.Editors {
 						CustomInspector.Inspect(mousePosition, new GraphEditorData(graphData, f), true);
 					});
 				});
-				GraphChanged();
+				Changed();
 			});
 			if(GraphEditorUtility.CopyPaste.HasCopiedFunction && graphData.graphData != null && graphData.graphData.CanAddFunction()) {
 				menu.AddItem(new GUIContent("Paste Function"), false, () => {
 					uNodeEditorUtility.RegisterUndo(base.graph);
 					GraphEditorUtility.CopyPaste.PasteFunction(graphData.graphData.functionContainer);
-					GraphChanged();
-					postAction?.Invoke();
+					Changed();
 				});
 			}
 			Type inheritType = null;
@@ -905,7 +908,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "Start", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -918,7 +921,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "Awake", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -931,7 +934,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnDestroy", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -944,7 +947,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnDisable", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -957,7 +960,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnEnable", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -970,7 +973,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "Update", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -983,7 +986,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "FixedUpdate", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -996,7 +999,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "LateUpdate", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1009,7 +1012,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnGUI", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1022,7 +1025,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnAnimatorIK", typeof(void), new string[] { "layerIndex" }, new Type[] { typeof(int) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1035,7 +1038,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnAnimatorMove", typeof(void), f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1048,7 +1051,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnApplicationFocus", typeof(void), new string[] { "focusStatus" }, new Type[] { typeof(bool) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1061,7 +1064,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnApplicationPause", typeof(void), new string[] { "pauseStatus" }, new Type[] { typeof(bool) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1074,7 +1077,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnApplicationQuit", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1087,7 +1090,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionEnter", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1100,7 +1103,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionEnter2D", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1113,7 +1116,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionExit", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1126,7 +1129,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionExit2D", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1139,7 +1142,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionStay", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1152,7 +1155,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnCollisionStay2D", typeof(void), new string[] { "collisionInfo" }, new Type[] { typeof(Collision2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1165,7 +1168,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnParticleCollision", typeof(void), new string[] { "other" }, new Type[] { typeof(GameObject) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1178,7 +1181,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerEnter", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1191,7 +1194,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerEnter2D", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1204,7 +1207,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerExit", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1217,7 +1220,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerExit2D", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1230,7 +1233,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerStay", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1243,7 +1246,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTriggerStay2D", typeof(void), new string[] { "colliderInfo" }, new Type[] { typeof(Collider2D) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1256,7 +1259,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTransformChildrenChanged", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1269,7 +1272,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnTransformParentChanged", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1282,7 +1285,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseDown", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1295,7 +1298,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseDrag", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1308,7 +1311,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseEnter", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1321,7 +1324,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseExit", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1334,7 +1337,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseOver", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1347,7 +1350,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseUp", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1360,7 +1363,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnMouseUpAsButton", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1373,7 +1376,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnBecameInvisible", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1386,7 +1389,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnBecameVisible", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1399,7 +1402,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnPostRender", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1412,7 +1415,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnPreCull", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1425,7 +1428,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnPreRender", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1438,7 +1441,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnRenderObject", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1451,7 +1454,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnRenderImage", typeof(void), new[] { "src", "dest" }, new[] { typeof(RenderTexture), typeof(RenderTexture) }, action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1464,7 +1467,7 @@ namespace MaxyGames.UNode.Editors {
 							if(!hasFunction) {
 								uNodeEditorUtility.RegisterUndo(base.graph);
 								NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnWillRenderObject", typeof(void), action: f => f.modifier.SetPrivate());
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1479,7 +1482,7 @@ namespace MaxyGames.UNode.Editors {
 								if(!hasFunction) {
 									uNodeEditorUtility.RegisterUndo(base.graph);
 									NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnDrawGizmos", typeof(void), action: f => f.modifier.SetPrivate());
-									GraphChanged();
+									Changed();
 								}
 							});
 						}
@@ -1492,7 +1495,7 @@ namespace MaxyGames.UNode.Editors {
 								if(!hasFunction) {
 									uNodeEditorUtility.RegisterUndo(base.graph);
 									NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnDrawGizmosSelected", typeof(void), action: f => f.modifier.SetPrivate());
-									GraphChanged();
+									Changed();
 								}
 							});
 						}
@@ -1505,7 +1508,7 @@ namespace MaxyGames.UNode.Editors {
 								if(!hasFunction) {
 									uNodeEditorUtility.RegisterUndo(base.graph);
 									NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "OnValidate", typeof(void), action: f => f.modifier.SetPrivate());
-									GraphChanged();
+									Changed();
 								}
 							});
 						}
@@ -1518,7 +1521,7 @@ namespace MaxyGames.UNode.Editors {
 								if(!hasFunction) {
 									uNodeEditorUtility.RegisterUndo(base.graph);
 									NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, "Reset", typeof(void), action: f => f.modifier.SetPrivate());
-									GraphChanged();
+									Changed();
 								}
 							});
 						}
@@ -1597,7 +1600,7 @@ namespace MaxyGames.UNode.Editors {
 											}
 										});
 									});
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1658,7 +1661,7 @@ namespace MaxyGames.UNode.Editors {
 											function.modifier.Protected = true;
 										}
 									});
-								GraphChanged();
+								Changed();
 							}
 						});
 					}
@@ -1695,7 +1698,7 @@ namespace MaxyGames.UNode.Editors {
 										NodeEditorUtility.AddNewFunction(graphData.graph.GraphData.functionContainer, m.Name, m.ReturnType,
 											m.GetParameters().Select(item => new ParameterData(item)).ToArray(),
 											m.GetGenericArguments().Select(item => item.Name).ToArray());
-										GraphChanged();
+										Changed();
 									}
 								});
 							}
@@ -1710,63 +1713,21 @@ namespace MaxyGames.UNode.Editors {
 
 		public override bool CreateNewClass(Vector2 mousePosition, Action postAction) {
 			GenericMenu menu = new GenericMenu();
-			menu.AddItem(new GUIContent("Class"), false, () => {
+			void Create(Type type, bool isStruct = false) {
 				if(tabData.owner is IScriptGraph scriptGraph) {
-					var newAsset = ScriptableObject.CreateInstance<ClassScript>();
-					if(scriptGraph.TypeList.references.Count > 0) {
-						newAsset.name = "newClass";
-					}
-					uNodeEditorUtility.RegisterUndo(tabData.owner);
-					AssetDatabase.AddObjectToAsset(newAsset, tabData.owner);
-					scriptGraph.TypeList.AddType(newAsset, scriptGraph);
-					AssetDatabase.SaveAssetIfDirty(tabData.owner);
+					ScriptGraphEditorUtility.CreateScriptType(scriptGraph, type, null, null, isStruct);
 					postAction?.Invoke();
 				}
 				else {
 					throw new InvalidOperationException();
 				}
-			});
-			menu.AddItem(new GUIContent("Struct"), false, () => {
-				if(tabData.owner is IScriptGraph scriptGraph) {
-					var newAsset = ScriptableObject.CreateInstance<ClassScript>();
-					newAsset.inheritType = typeof(ValueType);
-					if(scriptGraph.TypeList.references.Count > 0) {
-						newAsset.name = "newStruct";
-					}
-					uNodeEditorUtility.RegisterUndo(tabData.owner);
-					AssetDatabase.AddObjectToAsset(newAsset, tabData.owner);
-					scriptGraph.TypeList.AddType(newAsset, scriptGraph);
-					AssetDatabase.SaveAssetIfDirty(tabData.owner);
-				}
-				else {
-					throw new InvalidOperationException();
-				}
-				postAction?.Invoke();
-			});
-			if(tabData.owner is IScriptGraph scriptGraph) {
+			}
+			menu.AddItem(new GUIContent("Class"), false, () => Create(typeof(ClassScript)));
+			menu.AddItem(new GUIContent("Struct"), false, () => Create(typeof(ClassScript), true));
+			if(tabData.owner is IScriptGraph) {
 				menu.AddSeparator("");
-				menu.AddItem(new GUIContent("Interface"), false, () => {
-					var newAsset = ScriptableObject.CreateInstance<InterfaceScript>();
-					if(scriptGraph.TypeList.references.Count > 0) {
-						newAsset.name = "newInterface";
-					}
-					uNodeEditorUtility.RegisterUndo(tabData.owner);
-					AssetDatabase.AddObjectToAsset(newAsset, tabData.owner);
-					scriptGraph.TypeList.AddType(newAsset, scriptGraph);
-					AssetDatabase.SaveAssetIfDirty(tabData.owner);
-					postAction?.Invoke();
-				});
-				menu.AddItem(new GUIContent("Enum"), false, () => {
-					var newAsset = ScriptableObject.CreateInstance<EnumScript>();
-					if(scriptGraph.TypeList.references.Count > 0) {
-						newAsset.name = "newEnum";
-					}
-					uNodeEditorUtility.RegisterUndo(tabData.owner);
-					AssetDatabase.AddObjectToAsset(newAsset, tabData.owner);
-					scriptGraph.TypeList.AddType(newAsset, scriptGraph);
-					AssetDatabase.SaveAssetIfDirty(tabData.owner);
-					postAction?.Invoke();
-				});
+				menu.AddItem(new GUIContent("Interface"), false, () => Create(typeof(InterfaceScript)));
+				menu.AddItem(new GUIContent("Enum"), false, () => Create(typeof(EnumScript)));
 			}
 			menu.ShowAsContext();
 			return true;
@@ -2313,7 +2274,7 @@ namespace MaxyGames.UNode.Editors {
 				GenericMenu menu = new GenericMenu();
 				if(Application.isPlaying && EditorBinding.patchType != null) {
 					if(graphData.graph != null) {
-						var type = TypeSerializer.Deserialize(uNodeEditorUtility.GetFullScriptName(graphData.graph), false);
+						var type = uNodeEditorUtility.GetGeneratedScript(graphData.graph);
 						if(type != null) {
 							menu.AddItem(new GUIContent("Patch Current Graph"), false, () => {
 								if(preferenceData.generatorData.generationMode != GenerationKind.Compatibility) {
@@ -2384,7 +2345,7 @@ namespace MaxyGames.UNode.Editors {
 				GenericMenu menu = new GenericMenu();
 				if(Application.isPlaying) {
 					if(graphData.graph != null && EditorBinding.patchType != null) {
-						var type = TypeSerializer.Deserialize(uNodeEditorUtility.GetFullScriptName(graphData.graph), false);
+						var type = uNodeEditorUtility.GetGeneratedScript(graphData.graph);
 						if(type != null) {
 							menu.AddItem(new GUIContent("Patch Current Graph"), false, () => {
 								if(preferenceData.generatorData.generationMode != GenerationKind.Compatibility) {

@@ -41,12 +41,31 @@ namespace MaxyGames.UNode {
 				return genericParameters;
 			}
 			set {
-				if(value is GenericParameterData[]) {
-					genericParameters = value as GenericParameterData[];
-					return;
-				}
-				genericParameters = value.ToArray();
+				genericParameters = value is GenericParameterData[] array ? array : value.ToArray();
+				EnsureGenericParameterOwners();
 			}
+		}
+
+		public void EnsureGenericParameterOwners() {
+			if(genericParameters == null) {
+				genericParameters = new GenericParameterData[0];
+				return;
+			}
+			for(int i = 0; i < genericParameters.Length; i++) {
+				if(genericParameters[i] != null && genericParameters[i].owner != this) {
+					genericParameters[i].owner = this;
+				}
+			}
+		}
+
+		/// <summary>
+		/// Get the display name including generic parameters (e.g. Identity&lt;T&gt;).
+		/// </summary>
+		public string GetDisplayNameWithGenericParameters() {
+			if(genericParameters != null && genericParameters.Length > 0) {
+				return name + "<" + string.Join(", ", genericParameters.Where(p => p != null).Select(p => p.name)) + ">";
+			}
+			return name;
 		}
 
 		public override bool AllowCoroutine() {
@@ -63,17 +82,31 @@ namespace MaxyGames.UNode {
 		/// </summary>
 		/// <returns></returns>
 		public object Invoke(GraphInstance instance) {
-			return Invoke(instance, null);
+			return Invoke(instance, null, null);
 		}
 
 		public object Invoke(GraphInstance instance, object[] parameter) {
+			return Invoke(instance, null, parameter);
+		}
+
+		public object Invoke(GraphInstance instance, Type[] genericArguments, object[] parameter) {
+			EnsureGenericParameterOwners();
+			int genericCount = genericParameters.Length;
+			if(genericCount > 0) {
+				if(genericArguments == null || genericArguments.Length != genericCount) {
+					throw new ArgumentException("Generic argument count mismatch for function: " + name);
+				}
+			}
+			else if(genericArguments != null && genericArguments.Length > 0) {
+				throw new ArgumentException("Function: " + name + " is not generic.");
+			}
 			//In case it is a virtual/override function
 			if(instance.graph != graphContainer && (modifier.Virtual || modifier.Override || graphContainer.IsInterface())) {
 				var pTypes = parameters.Select(p => p.Type).ToArray();
 				var graph = instance.graph;
 				Function function = null;
 				while(function == null) {
-					function = graph.GetFunction(name, pTypes);
+					function = graph.GetFunction(name, genericCount, pTypes);
 					if(function == null) {
 						var inheritType = graph.GetGraphInheritType();
 						if(inheritType is IRuntimeMemberWithRef runtime) {
@@ -86,9 +119,9 @@ namespace MaxyGames.UNode {
 						}
 					}
 				}
-				return function.DoInvoke(instance, parameter);
+				return function.DoInvoke(instance, genericArguments, parameter);
 			}
-			return DoInvoke(instance, parameter);
+			return DoInvoke(instance, genericArguments, parameter);
 		}
 
 		/// <summary>
@@ -97,6 +130,11 @@ namespace MaxyGames.UNode {
 		/// <param name="parameter"></param>
 		/// <returns></returns>
 		internal object DoInvoke(GraphInstance instance, object[] parameter) {
+			return DoInvoke(instance, null, parameter);
+		}
+
+		internal object DoInvoke(GraphInstance instance, Type[] genericArguments, object[] parameter) {
+			EnsureGenericParameterOwners();
 			var outPort = Entry.exit;
 			if (outPort.GetTargetFlow() == null) {
 				if(returnType != typeof(void)) {
@@ -106,6 +144,9 @@ namespace MaxyGames.UNode {
 			}
 
 			void InitializeParameterAndLocalVariable(Flow flow) {
+				if(flow.graphRunner != null) {
+					flow.graphRunner.genericArguments = genericArguments;
+				}
 				//Init local variable to initial value
 				if(LocalVariables != null) {
 					foreach(var data in LocalVariables) {
@@ -129,6 +170,9 @@ namespace MaxyGames.UNode {
 			}
 
 			Type rType = returnType;
+			if(genericArguments != null && genericArguments.Length > 0) {
+				rType = MemberDataUtility.SubstituteType(rType, genericArguments);
+			}
 			if(outPort.IsCoroutine()) {
 				if(rType.HasImplementInterface(typeof(IEnumerator<>))) {
 					var flow = new CoroutineGraphRunner(instance, Entry.enter);
@@ -137,7 +181,7 @@ namespace MaxyGames.UNode {
 					InitializeParameterAndLocalVariable(iterator);
 
 					var method = typeof(IteratorUtilities).GetMemberCached(nameof(IteratorUtilities.WrapEnumerator)) as System.Reflection.MethodInfo;
-					method = method.MakeGenericMethod(rType.GenericTypeArguments[0]);
+					method = ReflectionUtils.MakeGenericMethod(method, rType.ElementType());
 					return method.InvokeOptimized(null, iterator.GetIterator());
 				}
 				else if(rType.HasImplementInterface(typeof(IEnumerable<>))) {
@@ -147,7 +191,7 @@ namespace MaxyGames.UNode {
 					InitializeParameterAndLocalVariable(iterator);
 
 					var method = typeof(IteratorUtilities).GetMemberCached(nameof(IteratorUtilities.WrapEnumerable)) as System.Reflection.MethodInfo;
-					method = method.MakeGenericMethod(rType.GenericTypeArguments[0]);
+					method = ReflectionUtils.MakeGenericMethod(method, rType.ElementType());
 					return method.InvokeOptimized(null, iterator.GetIterator());
 				}
 				else if(rType == typeof(IEnumerable)) {
@@ -266,8 +310,9 @@ namespace MaxyGames.UNode {
 		/// <param name="name"></param>
 		/// <returns></returns>
 		public GenericParameterData GetGenericParameter(string name) {
+			EnsureGenericParameterOwners();
 			for(int i = 0; i < genericParameters.Length; i++) {
-				if(genericParameters[i].name == name) {
+				if(genericParameters[i] != null && genericParameters[i].name == name) {
 					return genericParameters[i];
 				}
 			}
@@ -280,6 +325,7 @@ namespace MaxyGames.UNode {
 		/// </summary>
 		/// <returns></returns>
 		public override System.Type ReturnType() {
+			EnsureGenericParameterOwners();
 			if(returnType != null && returnType.isAssigned) {
 				return returnType;
 			}

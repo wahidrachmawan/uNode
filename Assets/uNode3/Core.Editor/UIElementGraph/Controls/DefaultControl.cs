@@ -1,4 +1,5 @@
-﻿using UnityEditor.UIElements;
+﻿using System;
+using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -57,6 +58,10 @@ namespace MaxyGames.UNode.Editors.UIControl {
 				button = new PopupElement();
 				button.EnableInClassList("Layout", autoLayout);
 				button.AddManipulator(new LeftMouseClickable(OnClick));
+				if(config.filter != null && config.filter.OnlyGetType &&
+					(config.type == typeof(SerializedType) || config.type == typeof(MemberData))) {
+					button.AddManipulator(new ContextualMenuManipulator(BuildContextualMenu));
+				}
 				{
 					if (config.value is SerializedType) {
 						button.text = (config.value as SerializedType).prettyName;
@@ -70,6 +75,28 @@ namespace MaxyGames.UNode.Editors.UIControl {
 				}
 				Add(button);
 			}
+		}
+
+		void BuildContextualMenu(ContextualMenuPopulateEvent evt) {
+			if(config.filter == null || !config.filter.OnlyGetType) {
+				return;
+			}
+			Type currentType = null;
+			if(config.value is SerializedType serializedType) {
+				currentType = serializedType.type;
+			} else if(config.value is MemberData memberData) {
+				currentType = memberData.startType;
+			}
+			AutoCompleteIntegration.AddTypeCompletionMenu(evt, AutoCompleteIntegration.GetElementScreenRect(button), currentType, type => {
+				if(config.type == typeof(SerializedType)) {
+					config.value = new SerializedType(type);
+				} else {
+					config.value = new MemberData(type, MemberData.TargetType.Type);
+				}
+				config.OnValueChanged(config.value);
+				config.owner.OnValueChanged();
+				config.owner.MarkRepaint();
+			});
 		}
 
 		void OnClick(MouseUpEvent mouseDownEvent) {

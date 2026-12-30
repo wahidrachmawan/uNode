@@ -256,6 +256,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public bool requiredReload { get; private set; }
+		private bool isReloadInProgress;
 		protected bool _fullReload = true;
 		protected UGraphElement _reloadedGraphScope;
 		protected Action executeAfterReload;
@@ -288,6 +289,7 @@ namespace MaxyGames.UNode.Editors {
 				uNodeThreadUtility.ExecuteOnce(() => {
 					int currID = ++reloadID;
 					requiredReload = false;
+					isReloadInProgress = true;
 					autoHideNodes = false;
 					AutoHideGraphElement.ResetVisibility(this);
 					float currentZoom = graphEditor.zoomScale;
@@ -314,6 +316,7 @@ namespace MaxyGames.UNode.Editors {
 							contentViewContainer.SetOpacity(1);
 							ClearProgressBar();
 							uNodeThreadUtility.ExecuteAfter(1, () => {
+								isReloadInProgress = false;
 								executeAfterReload?.Invoke();
 								executeAfterReload = null;
 								uNodeThreadUtility.ExecuteAfter(1, () => {
@@ -338,6 +341,7 @@ namespace MaxyGames.UNode.Editors {
 						}, 
 						onStopped: () => {
 							reloadID++;
+							isReloadInProgress = false;
 							data.Stop();
 						});
 					repaintProgress = taskProgress;

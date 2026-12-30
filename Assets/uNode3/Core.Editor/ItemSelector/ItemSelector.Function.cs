@@ -765,35 +765,42 @@ namespace MaxyGames.UNode.Editors {
 			Type mType = member as Type;
 
 			void DoResolve(MemberData[] types) {
-				bool hasGenericParameterTarget = types.Any(i => i.targetType == MemberData.TargetType.uNodeGenericParameter);
-				if(!hasGenericParameterTarget) {
-					if(method != null && method.IsGenericMethodDefinition) {
-						method = ReflectionUtils.MakeGenericMethod(method, types.Select(i => i.startType).ToArray());
-						member = method;
+				Type[] typeArguments = new Type[types != null ? types.Length : 0];
+				for(int i = 0; i < typeArguments.Length; i++) {
+					var typeArg = types[i];
+					if(typeArg == null) {
+						typeArguments[i] = null;
+						continue;
 					}
-					else if(mType != null && mType.IsGenericTypeDefinition) {
-						mType = ReflectionUtils.MakeGenericType(mType, types.Select(i => i.startType).ToArray());
-						member = mType;
+					if(typeArg.targetType == MemberData.TargetType.uNodeGenericParameter) {
+						var genericData = typeArg.GetGenericParameterData();
+						if(genericData != null) {
+							typeArguments[i] = genericData.genericType;
+						}
+						else if(typeArg.startType is GenericParameterType genericParameterType) {
+							typeArguments[i] = genericParameterType;
+						}
+						else {
+							typeArguments[i] = typeof(object);
+						}
+					}
+					else if(typeArg.startType is GenericParameterType genericParameterType) {
+						typeArguments[i] = genericParameterType;
 					}
 					else {
-						//item.genericArguments = MemberDataUtility.MakeTypeDatas(types, item.genericObjects);
-						//item.genericObjects = new List<Object>();
-						//item.genericObjects.AddRange(types.Where(i => i != null && i.instance != null).Select(i => (i.GetInstance() as UnityEngine.Object)).ToList());
-						throw new InvalidOperationException();
+						typeArguments[i] = typeArg.startType;
 					}
+				}
+				if(method != null && method.IsGenericMethodDefinition) {
+					method = ReflectionUtils.MakeGenericMethod(method, typeArguments);
+					member = method;
+				}
+				else if(mType != null && mType.IsGenericTypeDefinition) {
+					mType = ReflectionUtils.MakeGenericType(mType, typeArguments);
+					member = mType;
 				}
 				else {
 					throw new InvalidOperationException();
-					//item.genericArguments = MemberDataUtility.MakeTypeDatas(types, item.genericObjects);
-					//item.genericObjects = new List<Object>();
-					//item.genericObjects.AddRange(types.Where(i => i != null && i.instance != null).Select(i => (i.GetInstance() as UnityEngine.Object)).ToList());
-					//if(method != null && method.IsGenericMethodDefinition) {
-					//	item.genericParameterTypes = types;
-					//} else if(item.instance is MemberData mData) {
-					//	mData.name = types[0].name;
-					//	mData.instance = types[0].instance;
-					//	mData.targetType = MemberData.TargetType.uNodeGenericParameter;
-					//}
 				}
 				onResolved(member);
 			}

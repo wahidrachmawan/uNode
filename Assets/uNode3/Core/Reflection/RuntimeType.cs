@@ -101,9 +101,9 @@ namespace MaxyGames.UNode {
 				return ReferenceEquals(y, null);
 			}
 			else if(ReferenceEquals(y, null)) {
-				return ReferenceEquals(x, null);
+				return false;
 			}
-			return x.FullName == y.FullName;//This will ensure the type should be same when the name is same.
+			return x.Equals(y);
 		}
 
 		public static bool operator !=(RuntimeType x, RuntimeType y) {
@@ -199,9 +199,55 @@ namespace MaxyGames.UNode {
 				this.target = target;
 			}
 
-			public override Type BaseType => target.BaseType;
+			public override Type BaseType => null;
 
 			public override string Name => target.Name + "&";
+
+			public override string Namespace => target.Namespace;
+
+			public override string FullName => target.FullName == null ? null : target.FullName + "&";
+
+			public override Assembly Assembly => target.Assembly;
+
+			public override Module Module => target.Module;
+
+			public override string AssemblyQualifiedName => ReflectionUtils.InsertAssemblyQualifiedSuffix(target.AssemblyQualifiedName, "&");
+
+			public override bool ContainsGenericParameters => target.ContainsGenericParameters;
+
+			public override bool IsSerializable => false;
+
+			public override bool IsInstanceOfType(object o) => false;
+
+			public override bool IsAssignableFrom(Type c) {
+				return c != null && Equals(c);
+			}
+
+			public override bool Equals(object obj) {
+				if(ReferenceEquals(this, obj)) {
+					return true;
+				}
+				if(obj is ByRefRuntimeType other) {
+					return Equals(target, other.target);
+				}
+				return false;
+			}
+
+			public override int GetHashCode() {
+				return (target != null ? target.GetHashCode() : 0) * 31 + 2;
+			}
+
+			public override Type[] GetInterfaces() {
+				return Type.EmptyTypes;
+			}
+
+			public override Type GetInterface(string fullname, bool ignoreCase) {
+				return null;
+			}
+
+			public override Type GetGenericTypeDefinition() {
+				throw new InvalidOperationException("This operation is only valid on generic types.");
+			}
 
 			protected override bool HasElementTypeImpl() {
 				return true;
@@ -212,7 +258,7 @@ namespace MaxyGames.UNode {
 			}
 
 			public override string ToString() {
-				return target.ToString() + "$";
+				return target.ToString() + "&";
 			}
 
 			public override Type GetElementType() {
@@ -236,7 +282,7 @@ namespace MaxyGames.UNode {
 			}
 
 			protected override TypeAttributes GetAttributeFlagsImpl() {
-				return TypeAttributes.NotPublic;
+				return TypeAttributes.Public;
 			}
 
 			public override Type MakeArrayType() {
@@ -342,7 +388,20 @@ namespace MaxyGames.UNode {
 
 		public override Type UnderlyingSystemType => BaseType ?? this;
 
-		public override Type DeclaringType => null;
+		protected virtual IScriptGraphType GetScriptGraphType() => null;
+
+		public override Type DeclaringType {
+			get {
+				var scriptType = GetScriptGraphType();
+				if(scriptType != null && scriptType.IsNested()) {
+					var parent = scriptType.GetParentType();
+					if(parent is IReflectionType reflectionType) {
+						return reflectionType.ReflectionType;
+					}
+				}
+				return null;
+			}
+		}
 
 		public override Type ReflectedType => null;
 
@@ -545,6 +604,9 @@ namespace MaxyGames.UNode {
 					yield return member;
 				}
 			}
+			foreach(var nestedType in GetNestedTypes(bindingAttr)) {
+				yield return nestedType;
+			}
 		}
 
 		public override MemberInfo[] GetMembers(BindingFlags bindingAttr) {
@@ -552,7 +614,8 @@ namespace MaxyGames.UNode {
 			var fields = GetFields(bindingAttr);
 			var properties = GetProperties(bindingAttr);
 			var methods = GetMethods(bindingAttr);
-			var members = new MemberInfo[constructors.Length + fields.Length + properties.Length + methods.Length];
+			var nestedTypes = GetNestedTypes(bindingAttr);
+			var members = new MemberInfo[constructors.Length + fields.Length + properties.Length + methods.Length + nestedTypes.Length];
 			for(int i = 0; i < constructors.Length; i++) {
 				members[i] = constructors[i];
 			}
@@ -567,6 +630,10 @@ namespace MaxyGames.UNode {
 			idx += properties.Length;
 			for(int i = 0; i < methods.Length; i++) {
 				members[i + idx] = methods[i];
+			}
+			idx += methods.Length;
+			for(int i = 0; i < nestedTypes.Length; i++) {
+				members[i + idx] = nestedTypes[i];
 			}
 			return members;
 		}
@@ -583,11 +650,30 @@ namespace MaxyGames.UNode {
 		}
 
 		public override Type GetNestedType(string name, BindingFlags bindingAttr) {
+			foreach(var nestedType in GetNestedTypes(bindingAttr)) {
+				if(nestedType.Name == name) {
+					return nestedType;
+				}
+			}
 			return null;
 		}
 
+		protected virtual IEnumerable<IScriptGraphType> GetNestedScriptTypes() {
+			var scriptType = GetScriptGraphType();
+			if(scriptType != null && scriptType.CanHaveNestedTypes()) {
+				return scriptType.GetNestedTypes();
+			}
+			return Enumerable.Empty<IScriptGraphType>();
+		}
+
 		public override Type[] GetNestedTypes(BindingFlags bindingAttr) {
-			return Type.EmptyTypes;
+			var result = new List<Type>();
+			foreach(var nestedType in GetNestedScriptTypes()) {
+				if(nestedType is IReflectionType reflectionType && reflectionType.ReflectionType != null) {
+					result.Add(reflectionType.ReflectionType);
+				}
+			}
+			return ReflectionUtils.GetMemberCandidates(result, bindingAttr, this).ToArray();
 		}
 
 		public override object InvokeMember(string name, BindingFlags invokeAttr, Binder binder, object target, object[] args, ParameterModifier[] modifiers, CultureInfo culture, string[] namedParameters) {
@@ -621,36 +707,73 @@ namespace MaxyGames.UNode {
 
 		protected override MethodInfo GetMethodImpl(string name, BindingFlags bindingAttr, Binder binder, CallingConventions callConvention, Type[] types, ParameterModifier[] modifiers) {
 			var members = GetMethods(bindingAttr);
+			MethodInfo match = null;
 			for(int i = 0; i < members.Length; i++) {
 				var method = members[i];
-				if(method.Name == name) {
-					var parameters = method.GetParameters();
-					if(types != null && types.Length == parameters.Length) {
-						bool flag = true;
-						for(int x = 0; x < parameters.Length; x++) {
-							if(types[x] != parameters[x].ParameterType) {
-								flag = false;
-								break;
-							}
-						}
-						if(flag) {
-							return method;
-						}
+				if(method.Name != name) {
+					continue;
+				}
+				if(types == null) {
+					if(match != null && !ReferenceEquals(match, method)) {
+						throw new AmbiguousMatchException($"Ambiguous match found for '{name}'.");
+					}
+					match = method;
+					continue;
+				}
+				var parameters = method.GetParameters();
+				if(types.Length != parameters.Length) {
+					continue;
+				}
+				bool flag = true;
+				for(int x = 0; x < parameters.Length; x++) {
+					if(!ReflectionUtils.IsTypeEqual(types[x], parameters[x].ParameterType)) {
+						flag = false;
+						break;
 					}
 				}
+				if(flag) {
+					if(match != null && !ReferenceEquals(match, method)) {
+						throw new AmbiguousMatchException($"Ambiguous match found for '{name}'.");
+					}
+					match = method;
+				}
 			}
-			return null;
+			return match;
 		}
 
 		protected override PropertyInfo GetPropertyImpl(string name, BindingFlags bindingAttr, Binder binder, Type returnType, Type[] types, ParameterModifier[] modifiers) {
 			var members = GetProperties(bindingAttr);
+			PropertyInfo match = null;
 			for(int i = 0; i < members.Length; i++) {
-				var member = members[i];
-				if(member.Name == name) {
-					return member;
+				var property = members[i];
+				if(property.Name != name) {
+					continue;
 				}
+				if(returnType != null && !ReflectionUtils.IsTypeEqual(returnType, property.PropertyType)) {
+					continue;
+				}
+				if(types != null) {
+					var indexParameters = property.GetIndexParameters();
+					if(indexParameters.Length != types.Length) {
+						continue;
+					}
+					bool flag = true;
+					for(int x = 0; x < indexParameters.Length; x++) {
+						if(!ReflectionUtils.IsTypeEqual(types[x], indexParameters[x].ParameterType)) {
+							flag = false;
+							break;
+						}
+					}
+					if(!flag) {
+						continue;
+					}
+				}
+				if(match != null && !ReferenceEquals(match, property)) {
+					throw new AmbiguousMatchException($"Ambiguous match found for '{name}'.");
+				}
+				match = property;
 			}
-			return null;
+			return match;
 		}
 
 		protected override bool HasElementTypeImpl() {

@@ -22,6 +22,7 @@ namespace MaxyGames.UNode.Editors {
 		private UGraphView m_GraphView;
 		private GraphViewChange m_GraphViewChange;
 		private List<GraphElement> m_MovedElements;
+		private bool m_UndoRegistered;
 
 		public SelectionDragger() {
 			activators.Add(new ManipulatorActivationFilter { button = MouseButton.LeftMouse });
@@ -194,6 +195,7 @@ namespace MaxyGames.UNode.Editors {
 				selectedElement = clickedElement;
 
 				m_OriginalPos = new Dictionary<GraphElement, OriginalPos>();
+				m_UndoRegistered = false;
 
 				var elementsToMove = new HashSet<GraphElement>(m_GraphView.selection.OfType<GraphElement>());
 
@@ -443,6 +445,10 @@ namespace MaxyGames.UNode.Editors {
 
 			ComputeSnappedRect(ref selectedElementGeom, selectedElement);
 
+			if(!m_UndoRegistered && m_MouseDiff != Vector2.zero) {
+				EnsureMoveUndoRegistered();
+			}
+
 			var groupElementsDraggedOut = e.shiftKey ? new Dictionary<Group, List<GraphElement>>() : null;
 			foreach (var v in m_OriginalPos) {
 				var ce = v.Key;
@@ -519,9 +525,22 @@ namespace MaxyGames.UNode.Editors {
 
 			ComputeSnappedRect(ref selectedElementGeom, selectedElement);
 
+			EnsureMoveUndoRegistered();
 			foreach (var v in m_OriginalPos) {
 				SnapOrMoveElement(v.Key, v.Value, selectedElementGeom);
 			}
+		}
+
+		void EnsureMoveUndoRegistered() {
+			if(m_UndoRegistered)
+				return;
+			m_UndoRegistered = true;
+			if(m_GraphView == null || m_OriginalPos == null || m_OriginalPos.Count == 0)
+				return;
+			var editorData = m_GraphView.graphData;
+			if(editorData == null || editorData.owner == null)
+				return;
+			uNodeEditorUtility.RegisterUndo(editorData.owner, "Move elements");
 		}
 
 		void SnapOrMoveElement(GraphElement element, OriginalPos originalPos, Rect selectedElementGeom) {

@@ -983,6 +983,23 @@ namespace MaxyGames.UNode.Editors {
 					editorData.Select(new MemberData("this", item.type, item.targetType) { instance = item.targetObject });
 					return;
 				}
+				if(item.genericParameter != null) {
+					var genericFunction = item.genericParameter.owner ?? item.targetObject as Function;
+					var genericReference = genericFunction != null ? new FunctionRef(genericFunction) : item.reference;
+					var genericMember = new MemberData();
+					genericMember.instance = genericReference;
+					genericMember.startType = typeof(Type);
+					genericMember.isStatic = false;
+					genericMember.targetType = MemberData.TargetType.uNodeGenericParameter;
+					genericMember.Items = new[] {
+						new MemberData.ItemData() {
+							name = item.genericParameter.name,
+							reference = genericReference,
+						}
+					};
+					editorData.Select(genericMember);
+					return;
+				}
 				var member = new MemberData();
 				member.instance = item.GetInstance();
 				MemberData.ItemData iData = null;
@@ -995,20 +1012,29 @@ namespace MaxyGames.UNode.Editors {
 					if(genericParamArgs.Length > 0) {
 						TypeData[] param = new TypeData[genericParamArgs.Length];
 						for(int i = 0; i < genericParamArgs.Length; i++) {
-							if(item.genericParameterTypes[i].targetType == MemberData.TargetType.uNodeGenericParameter) {
-								if(item.genericParameterTypes[i].genericData != null) {
-									param[i] = item.genericParameterTypes[i].genericData;
+							var typeArg = item.genericParameterTypes != null && i < item.genericParameterTypes.Length ? item.genericParameterTypes[i] : null;
+							if(typeArg == null) {
+								param[i] = MemberDataUtility.GetTypeData(genericParamArgs[i].value);
+							}
+							else if(typeArg.targetType == MemberData.TargetType.uNodeGenericParameter) {
+								if(typeArg.genericData != null) {
+									param[i] = typeArg.genericData;
 								}
 								else {
-									param[i] = new TypeData("$" + item.genericParameterTypes[i].name);
+									var typeData = new TypeData("$" + typeArg.name);
+									var callerFunction = GetGenericArgumentCallerFunction(typeArg, editorData.targetObject);
+									if(callerFunction != null) {
+										typeData.reference = new FunctionRef(callerFunction);
+									}
+									param[i] = typeData;
 								}
 							}
-							else if(item.genericParameterTypes[i].targetType == MemberData.TargetType.uNodeType) {
-								var rType = item.genericParameterTypes[i].type as RuntimeType;
+							else if(typeArg.targetType == MemberData.TargetType.uNodeType) {
+								var rType = typeArg.type as RuntimeType;
 								param[i] = MemberDataUtility.GetTypeData(rType, null);
 							}
 							else {
-								param[i] = MemberDataUtility.GetTypeData(item.genericParameterTypes[i].startType);
+								param[i] = MemberDataUtility.GetTypeData(typeArg.startType);
 							}
 						}
 						iData.genericArguments = param;
@@ -1046,6 +1072,23 @@ namespace MaxyGames.UNode.Editors {
 				member.targetType = item.targetType;
 				member.Items = new[] { iData };
 				editorData.Select(member);
+			}
+
+			private static Function GetGenericArgumentCallerFunction(MemberData typeArg, object targetObject) {
+				var callerFunction = typeArg.instance as Function;
+				if(callerFunction == null && typeArg.instance is IObjectReference instanceRef) {
+					callerFunction = instanceRef.ReferenceValue as Function;
+				}
+				if(callerFunction == null && typeArg.Items != null && typeArg.Items.Length > 0 && typeArg.Items[0].reference is IObjectReference itemRef) {
+					callerFunction = itemRef.ReferenceValue as Function;
+				}
+				if(callerFunction == null && targetObject is Function targetFunction) {
+					callerFunction = targetFunction;
+				}
+				if(callerFunction == null && targetObject is UGraphElement element) {
+					callerFunction = element.GetObjectInParent<Function>();
+				}
+				return callerFunction;
 			}
 			#endregion
 
@@ -1560,7 +1603,7 @@ namespace MaxyGames.UNode.Editors {
 							var inheritTree = new SelectorCategoryTreeView("Inherit Members", uNodeEditorUtility.GetUIDFromString("[INHERIT]"));
 							foreach(var tree in members) {
 								if(CanAddTree(tree)) {
-									if(tree.member?.DeclaringType != mType) {
+									if(!object.Equals(tree.member?.DeclaringType, mType)) {
 										inheritTree.AddChild(tree);
 									}
 									else {

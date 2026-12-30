@@ -410,7 +410,7 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
-		private static List<string> GetPreprocessorSymbols() {
+		public static List<string> GetPreprocessorSymbols() {
 			List<string> preprocessorSymbols = new List<string>();
 			if(uNodeUtility.IsInMainThread) {
 				foreach(var symbol in UnityEditor.EditorUserBuildSettings.activeScriptCompilationDefines) {
@@ -429,6 +429,10 @@ namespace MaxyGames.UNode.Editors {
 				});
 			}
 			return preprocessorSymbols;
+		}
+
+		public static CSharpParseOptions CreateParseOptions() {
+			return new CSharpParseOptions(preprocessorSymbols: GetPreprocessorSymbols());
 		}
 
 		public static List<Syntax> GetSyntaxTrees(IEnumerable<string> scripts) {
@@ -577,7 +581,7 @@ namespace MaxyGames.UNode.Editors {
 				syntaxTrees: syntaxTrees,
 				references: metadataReferences ?? GetMetadataReferences(),
 				options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Debug));
-			
+
 			if(Data.useSourceGenerators()) {
 				GetRoslynGenerators(out var incrementalGenerators);
 				CSharpGeneratorDriver.Create(incrementalGenerators).RunGeneratorsAndUpdateCompilation(compilation, out var compilationUpdated, out _);
@@ -689,8 +693,8 @@ namespace MaxyGames.UNode.Editors {
 		/// additional syntax trees are included.</param>
 		/// <returns>The root node of the parsed syntax tree as a <see cref="CompilationUnitSyntax"/>.</returns>
 		/// <exception cref="NullReferenceException">Thrown if <paramref name="script"/> is <see langword="null"/>.</exception>
-		public static CompilationUnitSyntax GetSyntaxTree(string script, 
-			out SemanticModel model, 
+		public static CompilationUnitSyntax GetSyntaxTree(string script,
+			out SemanticModel model,
 			IEnumerable<Syntax> references = null,
 			IEnumerable<MetadataReference> metadataReferences = null) {
 			if(script == null) {
@@ -996,7 +1000,7 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
-		private static Type GetTypeFromTypeSymbol(ITypeSymbol typeSymbol, bool isByRef = false) {
+		public static Type GetTypeFromTypeSymbol(ITypeSymbol typeSymbol, bool isByRef = false) {
 			if(typeSymbol == null) {
 				throw new ArgumentNullException("typeSymbol");
 			}
@@ -1181,6 +1185,140 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			return type;
+		}
+
+		/// <summary>
+		/// Gets the reflection member that matches a Roslyn symbol.
+		/// </summary>
+		/// <param name="symbol">The Roslyn symbol to map.</param>
+		/// <returns>The matching <see cref="MemberInfo"/>, or null when no exact match exists.</returns>
+		public static MemberInfo GetReflectionMember(ISymbol symbol) {
+			if(symbol == null) {
+				return null;
+			}
+			if(symbol is ITypeSymbol typeSymbol) {
+				try {
+					return GetTypeFromTypeSymbol(typeSymbol);
+				}
+				catch {
+					return null;
+				}
+			}
+			if(symbol is INamespaceSymbol) {
+				return null;
+			}
+			if(symbol is IMethodSymbol reducedMethod && reducedMethod.ReducedFrom != null) {
+				symbol = reducedMethod.ReducedFrom;
+			}
+			var original = symbol.OriginalDefinition;
+			try {
+				var member = FindReflectionMember(symbol);
+				if(member != null) {
+					return member;
+				}
+			}
+			catch { }
+			if(original != null && original != symbol) {
+				try {
+					return FindReflectionMember(original);
+				}
+				catch { }
+			}
+			return null;
+		}
+
+		private static MemberInfo FindReflectionMember(ISymbol symbol) {
+			var containingType = symbol.ContainingType;
+			if(containingType == null) {
+				return null;
+			}
+			var nativeType = GetReflectionTypeFromSymbol(containingType);
+			if(nativeType == null) {
+				return null;
+			}
+			const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+			switch(symbol) {
+				case IFieldSymbol field:
+					return nativeType.GetField(field.Name, flags);
+				case IPropertySymbol property:
+					if(property.IsIndexer) {
+						foreach(var candidate in nativeType.GetProperties(flags)) {
+							if(candidate.Name == property.Name && candidate.GetIndexParameters().Length == property.Parameters.Length) {
+								return candidate;
+							}
+						}
+						return null;
+					}
+					return nativeType.GetProperty(property.Name, flags);
+				case IEventSymbol ev:
+					return nativeType.GetEvent(ev.Name, flags);
+				case IMethodSymbol method:
+					if(method.MethodKind == MethodKind.Constructor) {
+						ConstructorInfo fallbackCtor = null;
+						int fallbackCount = 0;
+						foreach(var ctor in nativeType.GetConstructors(flags)) {
+							try {
+								if(IsValidMember(ctor, method)) {
+									return ctor;
+								}
+								if(ctor.GetParameters().Length == method.Parameters.Length && ctor.GetGenericArguments().Length == method.TypeArguments.Length) {
+									fallbackCtor = ctor;
+									fallbackCount++;
+								}
+							}
+							catch { }
+						}
+						if(fallbackCount == 1) {
+							return fallbackCtor;
+						}
+					}
+					else if(method.MethodKind == MethodKind.Ordinary) {
+						MethodInfo fallbackMethod = null;
+						int fallbackCount = 0;
+						foreach(var member in nativeType.GetMember(method.Name, MemberTypes.Method, flags)) {
+							if(member is MethodInfo methodInfo) {
+								try {
+									if(IsValidMember(methodInfo, method)) {
+										return methodInfo;
+									}
+									if(methodInfo.GetParameters().Length == method.Parameters.Length && methodInfo.GetGenericArguments().Length == method.TypeArguments.Length) {
+										fallbackMethod = methodInfo;
+										fallbackCount++;
+									}
+								}
+								catch { }
+							}
+						}
+						if(fallbackCount == 1) {
+							return fallbackMethod;
+						}
+					}
+					break;
+			}
+			return null;
+		}
+
+		public static Type GetReflectionTypeFromSymbol(INamedTypeSymbol symbol) {
+			if(symbol == null) {
+				return null;
+			}
+			bool hasTypeParameter = false;
+			if(symbol.IsGenericType) {
+				foreach(var argument in symbol.TypeArguments) {
+					if(argument.TypeKind == TypeKind.TypeParameter) {
+						hasTypeParameter = true;
+						break;
+					}
+				}
+			}
+			if(hasTypeParameter) {
+				var genericType = (symbol.ConstructUnboundGenericType().ToDisplayString(genericDisplayFormat) + "`" + symbol.Arity).ToType(false);
+				if(genericType != null) {
+					return genericType;
+				}
+				return null;
+			}
+			return GetTypeFromTypeSymbol(symbol);
 		}
 	}
 }

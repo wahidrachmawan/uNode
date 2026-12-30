@@ -63,13 +63,7 @@ namespace MaxyGames.UNode {
 		/// </summary>
 		public string FullGraphName {
 			get {
-				string ns = Namespace;
-				if (!string.IsNullOrEmpty(ns)) {
-					return ns + "." + GraphName;
-				}
-				else {
-					return GraphName;
-				}
+				return ScriptTypeNesting.GetFullTypeName(this);
 			}
 		}
 

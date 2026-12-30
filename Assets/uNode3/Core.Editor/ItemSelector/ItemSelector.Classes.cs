@@ -759,7 +759,13 @@ namespace MaxyGames.UNode.Editors {
 				this.haveNextItem = false;
 				this.targetType = targetType;
 				this.genericParameter = parameter;
-				this.targetObject = targetObject as Object;
+				this.targetObject = targetObject;
+				if(parameter.owner != null) {
+					this.reference = new FunctionRef(parameter.owner);
+				}
+				else if(targetObject is Function function) {
+					this.reference = new FunctionRef(function);
+				}
 				this.DisplayName = this.Name;
 			}
 
@@ -1188,11 +1194,20 @@ namespace MaxyGames.UNode.Editors {
 				return result;
 			}
 
+			static string GetTypeKey(Type type) {
+				return string.IsNullOrEmpty(type.FullName) ? type.Name : type.FullName;
+			}
+
 			public static List<TypeTreeView> GetRuntimeItems() {
 				var result = new List<TypeTreeView>();
 				EditorReflectionUtility.UpdateRuntimeTypes();
-				var types = EditorReflectionUtility.GetRuntimeTypes();
-				foreach(Type type in types) {
+				var types = EditorReflectionUtility.GetRuntimeTypes().Where(type => type != null).ToList();
+				var typeKeys = new HashSet<string>(types.Select(GetTypeKey));
+				foreach(var type in types) {
+					var declaringType = type.DeclaringType;
+					if(declaringType != null && typeKeys.Contains(GetTypeKey(declaringType))) {
+						continue;
+					}
 					result.Add(new TypeTreeView(type, type.GetHashCode(), -1));
 				}
 				result.Sort((x, y) => string.Compare(x.displayName, y.displayName, StringComparison.OrdinalIgnoreCase));

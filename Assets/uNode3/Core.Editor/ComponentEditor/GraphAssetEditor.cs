@@ -28,7 +28,7 @@ namespace MaxyGames.UNode.Editors {
 		public virtual void DrawExecutionMode() {
 			GraphAsset asset = target as GraphAsset;
 			if(uNodePreference.preferenceData.generatorData.compilationMethod == CompilationMethod.Unity) {
-				var type = asset.GetFullGraphName().ToType(false);
+				var type = uNodeEditorUtility.GetGeneratedScript(asset);
 				if(type != null) {
 					EditorGUILayout.HelpBox("This graph is Run using Native C#", MessageType.Info);
 				}

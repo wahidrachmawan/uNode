@@ -54,7 +54,8 @@ namespace MaxyGames.UNode.Nodes {
 			else {
 				arrayLength = length.isAssigned ? length.GetValue<int>(flow) : elements.Count;
 			}
-			System.Array array = System.Array.CreateInstance(elementType.type, arrayLength);
+			System.Type arrayElementType = MemberDataUtility.ResolveRuntimeType(elementType.type, flow);
+			System.Array array = System.Array.CreateInstance(arrayElementType, arrayLength);
 			for(int i = 0; i < elements.Count; i++) {
 				array.SetValue(elements[i].port.GetValue(flow), i);
 			}

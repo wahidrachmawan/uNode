@@ -74,7 +74,30 @@ namespace MaxyGames.UNode.Editors.Drawer {
 			var node = GetNode(ref option);
 
 			EditorGUI.BeginChangeCheck();
-			EditorGUILayout.LabelField("Expression:");
+			var graphContainer = node.nodeObject.graphContainer;
+			var inputSymbols = AutoCompleteIntegration.CreateInputSymbols(
+				node.inputs.Select(i => (name: i.name, type: i.type != null ? i.type.type : (Type)null)),
+				node.outputType != null ? node.outputType.type : node.nodeObject.ReturnType());
+			var completionSetting = AutoCompleteIntegration.ForExpression(
+				graphContainer != null ? node.nodeObject : null,
+				graphContainer != null ? graphContainer.GetUsingNamespaces() : null,
+				inputSymbols,
+				allowStatements: false);
+			EditorGUILayout.BeginHorizontal();
+			EditorGUILayout.LabelField("Expression:", GUILayout.Width(EditorGUIUtility.labelWidth));
+			GUILayout.FlexibleSpace();
+			var autoCompleteRect = GUILayoutUtility.GetRect(new GUIContent("Auto Complete..."), EditorStyles.miniButton, GUILayout.Width(120));
+			AutoCompleteIntegration.AutoCompleteButton(autoCompleteRect, new GUIContent("Auto Complete...", "Edit the expression with C# auto completion"), node.expression, (newExpression) => {
+				if(node == null || !node.IsValid || newExpression == node.expression) {
+					return;
+				}
+				option.RegisterUndo();
+				node.rawAssembly = new byte[0];
+				node.expression = newExpression;
+				AnalizeExpression(node);
+				uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
+			}, completionSetting, false);
+			EditorGUILayout.EndHorizontal();
 			string formulaCode = EditorGUILayout.TextArea(node.expression);
 			if(formulaCode != node.expression) {
 				node.rawAssembly = new byte[0];

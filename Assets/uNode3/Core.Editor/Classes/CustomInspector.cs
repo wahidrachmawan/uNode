@@ -52,7 +52,17 @@ namespace MaxyGames.UNode.Editors {
 				if(editorData.RootOwner is IScriptGraph scriptGraph) {
 					EditorGUI.DropShadowLabel(uNodeGUIUtility.GetRect(), "Namespaces");
 					EditorGUILayout.Space();
-					scriptGraph.Namespace = EditorGUILayout.DelayedTextField("Namespace", scriptGraph.Namespace);
+					using(new EditorGUILayout.HorizontalScope()) {
+						scriptGraph.Namespace = EditorGUILayout.DelayedTextField("Namespace", scriptGraph.Namespace);
+						Rect acRect = GUILayoutUtility.GetRect(24, EditorGUIUtility.singleLineHeight, GUILayout.ExpandWidth(false));
+						AutoCompleteIntegration.AutoCompleteButton(acRect, scriptGraph.Namespace, result => {
+							if(scriptGraph.Namespace == result) {
+								return;
+							}
+							scriptGraph.Namespace = result;
+							uNodeEditorUtility.MarkDirty(scriptGraph as UnityEngine.Object);
+						}, AutoCompleteIntegration.ForNamespace());
+					}
 					uNodeGUI.DrawNamespace("Using Namespaces", scriptGraph.UsingNamespaces, scriptGraph as UnityEngine.Object, (arr) => {
 						scriptGraph.UsingNamespaces = arr as List<string> ?? arr.ToList();
 						uNodeEditorUtility.MarkDirty(scriptGraph as UnityEngine.Object);

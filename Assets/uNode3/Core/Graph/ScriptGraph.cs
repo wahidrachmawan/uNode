@@ -15,10 +15,11 @@ namespace MaxyGames.UNode {
 			}
 		}
 
-		public void AddType(IScriptGraphType type, IScriptGraph scriptGraph) {
+		public void AddType(IScriptGraphType type, IScriptGraph scriptGraph, IScriptGraphType parent = null) {
 			if(type is Object) {
 				references.Add(type as Object);
 				type.ScriptTypeData.scriptGraph = scriptGraph;
+				type.ScriptTypeData.parentType = parent;
 			} else {
 				throw new System.ArgumentException($"Type '{type?.GetType().FullName}' must be a UnityEngine.Object to add to ScriptTypeList.");
 			}
@@ -42,11 +43,18 @@ namespace MaxyGames.UNode {
 		[SerializeField]
 		public Object scriptGraphReference;
 		[SerializeField]
+		public Object parentTypeReference;
+		[SerializeField]
 		public string typeName;
 
 		public IScriptGraph scriptGraph {
 			get => scriptGraphReference as IScriptGraph;
 			set => scriptGraphReference = value as Object;
+		}
+
+		public IScriptGraphType parentType {
+			get => parentTypeReference as IScriptGraphType;
+			set => parentTypeReference = value as Object;
 		}
 	}
 

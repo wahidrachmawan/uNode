@@ -28,6 +28,7 @@ namespace MaxyGames.UNode.Editors {
 				}
 			}
 			if(!supportGeneric) {
+				GraphEditorUtility.ConvertGenericParametersToConstraints(graph);
 				if(graph is IGenericParameterSystem GPS && GPS.GenericParameters?.Count > 0) {
 					Debug.LogWarning("The target graph contains 'GenericParameter' which is not supported, the converted graph will not include it.");
 					GPS.GenericParameters = new GenericParameterData[0];

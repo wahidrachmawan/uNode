@@ -167,6 +167,14 @@ namespace MaxyGames.UNode {
 			return uNodeHelper.InvokeFunction(this, name, parameters, values);
 		}
 
+		public override object InvokeFunction(string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			EnsureInitialized();
+			if(nativeInstance != null) {
+				return nativeInstance.InvokeFunction(name, genericArguments, parameters, values);
+			}
+			return uNodeHelper.InvokeFunction(this, name, genericArguments, parameters, values);
+		}
+
 		public override void SetVariable(string name, object value) {
 			EnsureInitialized();
 			if (nativeInstance != null) {

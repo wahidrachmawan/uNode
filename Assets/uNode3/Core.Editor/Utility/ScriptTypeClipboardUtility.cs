@@ -11,105 +11,108 @@ namespace MaxyGames.UNode.Editors {
 	/// The clipboard stores a detached template instance, never a live asset reference.
 	/// </summary>
 	public static class ScriptTypeClipboardUtility {
-		static Object template;
+		static List<IScriptGraphType> templateClones;
 
-		public static bool HasCopied => template != null;
+		public static bool HasCopied => templateClones != null && templateClones.Count > 0;
 
 		public static bool Copy(IScriptGraphType source) {
-			if(source == null || source is not Object sourceObject)
+			if(source == null || source is not Object)
 				return false;
 			Clear();
-			template = Object.Instantiate(sourceObject);
-			template.name = sourceObject.name + "_clipboard";
-			if(sourceObject is GraphAsset sourceGraphAsset && template is GraphAsset templateGraphAsset) {
-				bool rebound = false;
-				try {
-					RebindSerializedGraph(sourceGraphAsset, templateGraphAsset);
-					rebound = templateGraphAsset.GraphData != null;
-				}
-				catch(Exception ex) {
-					Debug.LogException(ex);
-				}
-				if(!rebound) {
-					Debug.LogWarning("Copied script type graph data could not be re-bound; kept signature-only data.");
-					CreateSignatureOnlyGraph(sourceGraphAsset, templateGraphAsset);
-				}
+			var sources = ScriptGraphEditorUtility.CollectSubtree(source);
+			if(!ScriptGraphEditorUtility.TryCloneTypeObjects(sources, out var clones, out var map, out var error)) {
+				Debug.LogWarning(error);
+				return false;
 			}
+			RebindAndRedirect(sources, clones, map, "Copied script type");
+			for(int i = 0; i < clones.Count; i++) {
+				((Object)clones[i]).name = i == 0 ? ((Object)sources[i]).name + "_clipboard" : ((Object)sources[i]).name;
+			}
+			clones[0].ScriptTypeData.parentType = null;
+			templateClones = clones;
 			GraphEditorUtility.CopyPaste.SetExternalClipboard(GraphEditorUtility.CopyPaste.ClipboardKind.ScriptType);
 			return true;
 		}
 
 		public static bool CanPaste(IScriptGraph target) {
-			return template != null &&
+			return HasCopied &&
 				target != null &&
 				GraphEditorUtility.CopyPaste.CopiedKind == GraphEditorUtility.CopyPaste.ClipboardKind.ScriptType;
 		}
 
 		public static IScriptGraphType Paste(IScriptGraph target) {
+			return Paste(target, null);
+		}
+
+		public static IScriptGraphType Paste(IScriptGraph target, IScriptGraphType parent) {
 			if(!CanPaste(target))
 				return null;
 			var targetObject = target as Object;
 			if(targetObject == null || target.TypeList == null)
 				return null;
-			var source = template;
-			var clone = Object.Instantiate(source);
-			var cloneType = clone as IScriptGraphType;
-			if(cloneType == null) {
-				Object.DestroyImmediate(clone);
+			if(parent != null && (!parent.CanHaveNestedTypes() || !ReferenceEquals(parent.ScriptTypeData?.scriptGraph, target)))
+				return null;
+			if(!ScriptGraphEditorUtility.TryCloneTypeObjects(templateClones, out var clones, out var map, out var error)) {
+				Debug.LogWarning(error);
 				return null;
 			}
-			if(source is GraphAsset sourceGraphAsset && clone is GraphAsset cloneGraphAsset) {
-				bool rebound = false;
-				Exception rebindError = null;
-				try {
-					RebindSerializedGraph(sourceGraphAsset, cloneGraphAsset);
-					rebound = cloneGraphAsset.GraphData != null;
-				}
-				catch(Exception ex) {
-					rebindError = ex;
-					Debug.LogException(ex);
-				}
-				if(!rebound) {
-					if(rebindError != null) {
-						Debug.LogWarning("Pasted script type graph data could not be re-bound; kept signature-only data. " + rebindError.Message);
-					}
-					else {
-						Debug.LogWarning("Pasted script type graph data could not be re-bound; kept signature-only data.");
-					}
-					CreateSignatureOnlyGraph(sourceGraphAsset, cloneGraphAsset);
-				}
-			}
-			string baseName = source.name;
+			RebindAndRedirect(templateClones, clones, map, "Pasted script type");
+			string baseName = ((Object)templateClones[0]).name;
 			if(baseName.EndsWith("_clipboard")) {
 				baseName = baseName.Substring(0, baseName.Length - "_clipboard".Length);
 			}
-			string candidate = baseName + "_clone";
-			int index = 1;
-			var existing = new HashSet<string>();
-			foreach(var type in target.TypeList.GetTypes()) {
-				if(type is Object obj && obj != null) {
-					existing.Add(obj.name);
-				}
-			}
-			while(existing.Contains(candidate)) {
-				candidate = baseName + "_clone" + (++index);
-			}
-			clone.name = candidate;
-			if(cloneType.ScriptTypeData != null) {
-				cloneType.ScriptTypeData.scriptGraph = target;
+			ScriptGraphEditorUtility.ApplyCloneHierarchy(templateClones, clones, map, target, parent, ScriptGraphEditorUtility.GetUniqueName(target, parent, baseName + "_clone"));
+			if(!ScriptGraphEditorUtility.ValidateClones(clones)) {
+				return null;
 			}
 			uNodeEditorUtility.RegisterUndo(targetObject, "Paste Script Type");
-			target.TypeList.AddType(cloneType, target);
-			Undo.RegisterCreatedObjectUndo(clone, "Paste Script Type");
-			AssetDatabase.AddObjectToAsset(clone, targetObject);
+			for(int i = 0; i < clones.Count; i++) {
+				var clone = clones[i];
+				var cloneObject = (Object)clone;
+				Undo.RegisterCreatedObjectUndo(cloneObject, "Paste Script Type");
+				AssetDatabase.AddObjectToAsset(cloneObject, targetObject);
+				target.TypeList.AddType(clone, target, clone.ScriptTypeData.parentType);
+			}
 			AssetDatabase.SaveAssetIfDirty(targetObject);
-			return cloneType;
+			return clones[0];
+		}
+
+		static void RebindAndRedirect(List<IScriptGraphType> sources, List<IScriptGraphType> clones, Dictionary<Object, Object> map, string action) {
+			for(int i = 0; i < clones.Count; i++) {
+				if(sources[i] is GraphAsset sourceGraphAsset && clones[i] is GraphAsset cloneGraphAsset) {
+					RebindGraphData(sourceGraphAsset, cloneGraphAsset, action);
+				}
+			}
+			foreach(var clone in clones) {
+				ScriptGraphEditorUtility.RedirectTypeReferences(clone, map);
+			}
+		}
+
+		static void RebindGraphData(GraphAsset source, GraphAsset destination, string action) {
+			bool rebound = false;
+			Exception rebindError = null;
+			try {
+				RebindSerializedGraph(source, destination);
+				rebound = destination.GraphData != null;
+			}
+			catch(Exception ex) {
+				rebindError = ex;
+				Debug.LogException(ex);
+			}
+			if(!rebound) {
+				string message = action + " graph data could not be re-bound; kept signature-only data.";
+				if(rebindError != null) {
+					message += " " + rebindError.Message;
+				}
+				Debug.LogWarning(message);
+				CreateSignatureOnlyGraph(source, destination);
+			}
 		}
 
 		public static void Clear() {
-			if(template != null) {
-				Object.DestroyImmediate(template);
-				template = null;
+			if(templateClones != null) {
+				ScriptGraphEditorUtility.DestroyClones(templateClones);
+				templateClones = null;
 			}
 		}
 
@@ -273,8 +276,10 @@ namespace MaxyGames.UNode.Editors {
 				genericParameters = DuplicateGenericParameters(source.genericParameters),
 				attributes = DuplicateAttributes(source.attributes),
 			};
+			function.EnsureGenericParameterOwners();
 			parent.AddChild(function);
 			function.Entry.EnsureRegistered();
+			GraphEditorUtility.RemapGenericParameterReferences(function, source, function);
 			return function;
 		}
 

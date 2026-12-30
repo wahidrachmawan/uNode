@@ -771,12 +771,28 @@ namespace MaxyGames.UNode.Editors {
 			}
 			DrawCustomList(namespaces as IList, header, undoObject: unityObject, onChanged: () => action?.Invoke(namespaces),
 				drawElement: (pos, index, value) => {
-					namespaces[index] = EditorGUI.TextField(pos, namespaces[index]);
+					Rect fieldRect = pos;
+					Rect buttonRect = new Rect(pos.xMax - 46, pos.y + 1, 24, pos.height - 2);
+					fieldRect.width -= 46;
+					namespaces[index] = EditorGUI.TextField(fieldRect, namespaces[index]);
 					if(GUI.changed) {
 						if(unityObject) {
 							uNodeEditorUtility.MarkDirty(unityObject);
 						}
 					}
+					AutoCompleteIntegration.AutoCompleteButton(buttonRect, namespaces[index], result => {
+						if(namespaces[index] == result) {
+							return;
+						}
+						if(unityObject) {
+							uNodeEditorUtility.RegisterUndo(unityObject, "Change Namespace");
+						}
+						namespaces[index] = result;
+						if(unityObject) {
+							uNodeEditorUtility.MarkDirty(unityObject);
+						}
+						action?.Invoke(namespaces);
+					}, AutoCompleteIntegration.ForNamespace());
 				},
 				add: pos => {
 					List<ItemSelector.CustomItem> items = new List<ItemSelector.CustomItem>();

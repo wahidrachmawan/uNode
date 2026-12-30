@@ -159,6 +159,10 @@ namespace MaxyGames.UNode.Editors {
 				return base.expanded;
 			}
 			set {
+				if(nodeObject != null && value != nodeObject.nodeExpanded &&
+					owner != null && !owner.isLoading && !m_IsSyncingNodeExpanded && !uNodeUtility.undoRedoPerformed) {
+					RegisterUndo(value ? "Expand node" : "Collapse node");
+				}
 				nodeObject.nodeExpanded = value;
 				RefreshControl(value);
 				base.expanded = value;
@@ -248,6 +252,51 @@ namespace MaxyGames.UNode.Editors {
 		protected Label titleLabel;
 		#endregion
 
+		#region Node Help
+		private const long HelpHoverDelayMs = 450;
+		private bool isHelpHovered;
+		private IVisualElementScheduledItem helpShowSchedule;
+
+		public bool IsHelpHovered => isHelpHovered;
+
+		private void OnHelpMouseEnter(MouseEnterEvent evt) {
+			isHelpHovered = true;
+			CancelHelpShow();
+			if(!uNodePreference.showNodeHelp || owner == null || owner.graphEditor == null)
+				return;
+			if(owner.graphEditor.IsNodeHelpCardPinned)
+				return;
+			helpShowSchedule = schedule.Execute(() => {
+				helpShowSchedule = null;
+				if(isHelpHovered && !isHidden && panel != null && owner != null && owner.graphEditor != null) {
+					owner.graphEditor.ShowNodeHelpCard(this);
+				}
+			}).StartingIn(HelpHoverDelayMs);
+		}
+
+		private void OnHelpMouseLeave(MouseLeaveEvent evt) {
+			isHelpHovered = false;
+			CancelHelpShow();
+			if(owner != null && owner.graphEditor != null) {
+				owner.graphEditor.NotifyNodeHelpHoverExit(this);
+			}
+		}
+
+		private void OnHelpMouseDown(MouseDownEvent evt) {
+			CancelHelpShow();
+			if(owner != null && owner.graphEditor != null) {
+				owner.graphEditor.HideNodeHelpCardIfNotPinned();
+			}
+		}
+
+		private void CancelHelpShow() {
+			if(helpShowSchedule != null) {
+				helpShowSchedule.Pause();
+				helpShowSchedule = null;
+			}
+		}
+		#endregion
+
 		#region Initialization
 		protected void Initialize(UGraphView owner) {
 			this.owner = owner;
@@ -304,6 +353,9 @@ namespace MaxyGames.UNode.Editors {
 				if(selected) return;
 				SetProxyEdgeVisible(false);
 			});
+			RegisterCallback<MouseEnterEvent>(OnHelpMouseEnter);
+			RegisterCallback<MouseLeaveEvent>(OnHelpMouseLeave);
+			RegisterCallback<MouseDownEvent>(OnHelpMouseDown);
 			long trickedFrame = 0;
 			RegisterCallback<KeyDownEvent>(e => {
 				trickedFrame = uNodeThreadUtility.frame;
@@ -716,7 +768,13 @@ namespace MaxyGames.UNode.Editors {
 		/// <summary>
 		/// Called when node will be removed/deleted
 		/// </summary>
-		public virtual void OnNodeRemoved() { }
+		public virtual void OnNodeRemoved() {
+			isHelpHovered = false;
+			CancelHelpShow();
+			if(owner != null && owner.graphEditor != null) {
+				owner.graphEditor.NotifyNodeHelpNodeRemoved(this);
+			}
+		}
 
 		internal void Dispose() {
 			var bind = UBind.FromGraphElement(nodeObject);
@@ -750,6 +808,13 @@ namespace MaxyGames.UNode.Editors {
 					owner.graphEditor.graphData.currentCanvas = targetNode.nodeObject;
 					owner.graphEditor.Refresh();
 					owner.graphEditor.UpdatePosition();
+				}, DropdownMenuAction.AlwaysEnabled);
+			}
+			if(owner != null && owner.graphEditor != null && uNodePreference.showNodeHelp) {
+				evt.menu.AppendAction("Show Help", (e) => {
+					if(owner != null && owner.graphEditor != null) {
+						owner.graphEditor.ShowNodeHelpCard(this, true);
+					}
 				}, DropdownMenuAction.AlwaysEnabled);
 			}
 		}

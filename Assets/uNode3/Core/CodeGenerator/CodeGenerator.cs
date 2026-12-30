@@ -363,24 +363,6 @@ namespace MaxyGames {
 						if(functionData.Count > 0) {
 							classBuilder.functions.AddRange(functionData);
 						}
-						//generate Nested Type
-						if(classes is IGraphWithNestedTypes) {
-							//TODO: fix me nested class
-							//var nestedType = (classes as INestedClassSystem).NestedClass;
-							//if (nestedType) {
-							//	generationState.state = State.Classes;
-							//	ThreadingUtil.Do(() => {
-							//		GameObject targetObj = nestedType.gameObject;
-							//		setting.updateProgress?.Invoke(progress, "Generating NestedType...");
-							//		isGenerating = false;//This to prevent freeze
-							//		var nestedData = Generate(new GeneratorSetting(targetObj, setting));//Start generating nested type
-							//		classData += nestedData.FullTypeScript().AddLineInFirst().AddLineInFirst();
-							//		//Restore to prev state
-							//		isGenerating = true;
-							//		generatorData.setting = setting;
-							//	});
-							//}
-						}
 						ThreadingUtil.Do(() => {
 							if(generatorData.postGeneration != null) {
 								generatorData.postGeneration(classBuilder);
@@ -421,6 +403,16 @@ namespace MaxyGames {
 				ThreadingUtil.Do(() => {
 					//Initialize the generated data for futher use
 					generatedData.errors = generatorData.errors;
+					if(setting.types != null) {
+						foreach(var type in setting.types) {
+							if(type is IScriptGraphType scriptType && scriptType.IsNested()) {
+								var error = scriptType.GetValidationError();
+								if(!string.IsNullOrEmpty(error)) {
+									generatedData.errors.Add(new Exception(error));
+								}
+							}
+						}
+					}
 					generatedData.InitOwner();
 				});
 #if !UNODE_PRO
@@ -588,7 +580,7 @@ namespace MaxyGames {
 								function.name,
 								function.returnType,
 								function.parameters.Select(i => new MPData(i)).ToArray(),
-								function.genericParameters.Select(i => new GPData(i.name, i.typeConstraint.type)).ToArray()
+								function.genericParameters.Select(i => new GPData(i.name, i.typeConstraint, i.classConstraint, i.structConstraint, i.newConstraint)).ToArray()
 							);
 							generatorData.methodData.Add(mData);
 						}
@@ -809,9 +801,15 @@ namespace MaxyGames {
 				}
 				case MemberData.TargetType.uNodeFunction: {
 					string data = mData.startName;
-					MemberDataUtility.GetItemName(mData.startItem, out var gType, out _);
-					if(gType?.Length > 0) {
-						data += String.Format("<{0}>", String.Join(", ", gType));
+					var genericArguments = mData.startItem?.genericArguments;
+					if(genericArguments != null && genericArguments.Length > 0) {
+						data += String.Format("<{0}>", String.Join(", ", genericArguments.Select(ParseGenericArgument)));
+					}
+					else {
+						MemberDataUtility.GetItemName(mData.startItem, out var gType, out _);
+						if(gType?.Length > 0) {
+							data += String.Format("<{0}>", String.Join(", ", gType.Select(ParseType)));
+						}
 					}
 					data += "(";
 					{
@@ -1270,12 +1268,19 @@ namespace MaxyGames {
 								out var genericType,
 								out var paramsType);
 							if(genericType.Length > 0) {
-								if(mData.targetType != MemberData.TargetType.uNodeGenericParameter &&
-									mData.targetType != MemberData.TargetType.Type) {
-									str += string.Format("<{0}>", string.Join(", ", genericType));
+								string genericArgs;
+								if(iData.genericArguments != null && iData.genericArguments.Length > 0) {
+									genericArgs = string.Join(", ", iData.genericArguments.Select(ParseGenericArgument));
 								}
 								else {
-									str += string.Format("{0}", string.Join(", ", genericType));
+									genericArgs = string.Join(", ", genericType.Select(ParseType));
+								}
+								if(mData.targetType != MemberData.TargetType.uNodeGenericParameter &&
+									mData.targetType != MemberData.TargetType.Type) {
+									str += string.Format("<{0}>", genericArgs);
+								}
+								else {
+									str += string.Format("{0}", genericArgs);
 								}
 							}
 							if(paramsType.Length > 0 ||
@@ -1402,6 +1407,9 @@ namespace MaxyGames {
 		public static string Type(Type type) {
 			if(type == null)
 				return null;
+			if(type.IsGenericParameter) {
+				return type.Name;
+			}
 			//if(isGenerating == false) {
 			//	//In case it is not generaing any graph
 			//	if(type.IsGenericType) {
@@ -1447,7 +1455,7 @@ namespace MaxyGames {
 					throw new Exception($"Unsupported RuntimeType: {runtimeType.FullName}, {runtimeType.GetType()}");
 				}
 				else if(setting.fullTypeName) {
-					return runtimeType.FullName;
+					return runtimeType.FullName ?? DoParseType(type);
 				}
 				else if(type is IFakeMember) {
 					string result = DoParseType(type);
@@ -1467,9 +1475,12 @@ namespace MaxyGames {
 
 		private static string DeclareType(Type type) {
 			if(ReflectionUtils.IsNativeType(type) == false) {
-				if(type is IFakeType) {
+				if(type is IFakeType fakeType) {
 					//If it is a fake type and not native type
-					type = (type as IFakeType).GetNativeType();
+					var nativeType = fakeType.GetNativeType();
+					if(nativeType != null) {
+						type = nativeType;
+					}
 				}
 			}
 			return Type(type);
@@ -1496,6 +1507,9 @@ namespace MaxyGames {
 		}
 
 		private static string DoParseType(Type type) {
+			if(type.IsGenericParameter) {
+				return type.Name;
+			}
 			if(type.IsGenericType) {
 				if(type.GetGenericTypeDefinition() == typeof(Nullable<>)) {
 					return string.Format("{0}?", Type(Nullable.GetUnderlyingType(type)));
@@ -1529,23 +1543,35 @@ namespace MaxyGames {
 		}
 
 		private static string DoParseType(string type) {
+			var normalized = type.Replace('+', '.');
 			if(setting.fullTypeName) {
-				return type.Replace('+', '.');
+				return normalized;
 			}
-			var ns = string.Join('.', type.Split('.').SkipLast(1));
-			if(setting.usingNamespace.Contains(ns)) {
-				string result = type.Replace('+', '.').Remove(0, type.Length + 1);
-				string firstName = result.Split('.')[0];
-				generatorData.ValidateTypes(ns, setting.usingNamespace, t => {
-					if(t.Name.Equals(firstName, StringComparison.Ordinal)) {
-						result = type.Replace('+', '.');
-						return true;
+			string matchedNs = null;
+			if(setting.usingNamespace != null) {
+				foreach(var ns in setting.usingNamespace) {
+					if(string.IsNullOrEmpty(ns))
+						continue;
+					if(normalized.StartsWith(ns + ".", StringComparison.Ordinal) && (matchedNs == null || ns.Length > matchedNs.Length)) {
+						matchedNs = ns;
 					}
-					return false;
-				});
-				return result;
+				}
 			}
-			return type.Replace('+', '.');
+			if(matchedNs != null) {
+				string result = normalized.Substring(matchedNs.Length + 1);
+				if(!string.IsNullOrEmpty(result)) {
+					string firstName = result.Split('.')[0];
+					generatorData.ValidateTypes(matchedNs, setting.usingNamespace, t => {
+						if(t.Name.Equals(firstName, StringComparison.Ordinal)) {
+							result = normalized;
+							return true;
+						}
+						return false;
+					});
+					return result;
+				}
+			}
+			return normalized;
 		}
 
 		/// <summary>
@@ -1553,8 +1579,101 @@ namespace MaxyGames {
 		/// </summary>
 		/// <param name="fullTypeName"></param>
 		/// <returns></returns>
+		private static string ParseGenericArgument(TypeData typeData) {
+			if(typeData == null) {
+				return null;
+			}
+			string n = typeData.name;
+			if(!string.IsNullOrEmpty(n)) {
+				if(n[0] == '$') {
+					return n.Substring(1);
+				}
+				if(n[0] == '#') {
+					return ParseType(n);
+				}
+			}
+			return TypeFromTypeData(typeData);
+		}
+
+		/// <summary>
+		/// Render the C# type name for a SerializedType, preserving generic parameter names (e.g. T, T[], List&lt;T&gt;).
+		/// </summary>
+		public static string Type(SerializedType serializedType) {
+			if(serializedType == null) {
+				return null;
+			}
+			switch(serializedType.typeKind) {
+				case SerializedTypeKind.Native:
+				case SerializedTypeKind.GenericParameter:
+					return ParseType(serializedType.typeName);
+				case SerializedTypeKind.Runtime: {
+					var data = serializedType.DeserializeTypeData();
+					return TypeFromTypeData(data);
+				}
+			}
+			return null;
+		}
+
+		private static string TypeFromTypeData(TypeData data) {
+			if(data == null || string.IsNullOrEmpty(data.name)) {
+				return null;
+			}
+			string n = MemberDataUtility.StripArraySuffix(data.name, out int array);
+			string result;
+			if(n.Length > 0 && (n[0] == '$' || n[0] == '#')) {
+				result = ParseGenericArgument(new TypeData(n));
+			}
+			else if(n.Length > 0 && n[0] == '&') {
+				result = data.parameters != null && data.parameters.Length > 0 ? TypeFromTypeData(data.parameters[0]) : "object";
+			}
+			else if(n.Length > 0 && n[0] == '?') {
+				result = data.parameters != null && data.parameters.Length > 0 ? TypeFromTypeData(data.parameters[0]) + "[]" : "object[]";
+			}
+			else if(n == MemberDataUtility.RUNTIME_ID) {
+				var type = MemberDataUtility.GetParameterType(data, null, false, true);
+				result = type != null ? Type(type) : ParseType(n);
+			}
+			else {
+				string typeName = n.Length > 0 && n[0] == '!' ? n.Substring(1) : n;
+				var type = TypeSerializer.Deserialize(typeName, false);
+				if(type != null && type.IsGenericTypeDefinition && data.parameters != null && data.parameters.Length > 0) {
+					result = DoParseGenericType(type, data.parameters.Select(ParseGenericArgument));
+				}
+				else if(type != null) {
+					result = Type(type);
+				}
+				else {
+					result = ParseType(n);
+				}
+			}
+			while(array > 0) {
+				result += "[]";
+				array--;
+			}
+			return result;
+		}
+
 		public static string ParseType(string fullTypeName) {
 			if(!string.IsNullOrEmpty(fullTypeName)) {
+				if(fullTypeName[0] == '$') {
+					return fullTypeName.Substring(1);
+				}
+				if(fullTypeName[0] == '#') {
+					string n = MemberDataUtility.StripArraySuffix(fullTypeName, out int array);
+					int index;
+					if(int.TryParse(n.Substring(1), out index)) {
+						var function = generationState.context as Function ?? generationState.container as Function;
+						if(function != null && function.genericParameters != null && index >= 0 && index < function.genericParameters.Length) {
+							string genericResult = function.genericParameters[index].name;
+							while(array > 0) {
+								genericResult += "[]";
+								array--;
+							}
+							return genericResult;
+						}
+					}
+					return fullTypeName;
+				}
 				if(generatorData.typesMap2.TryGetValue(fullTypeName, out var result)) {
 					return result;
 				}
@@ -1698,7 +1817,9 @@ namespace MaxyGames {
 							if(gType.Length > 0) {
 								data += String.Format("{0}", String.Join(", ", gType));
 							}
-							return data;
+							if(!string.IsNullOrEmpty(data)) {
+								return data;
+							}
 						}
 						return type.name;
 					}
@@ -2308,18 +2429,6 @@ namespace MaxyGames {
 					}
 					else if(member.targetType == MemberData.TargetType.Values) {
 						return Value(member.Get(null));
-					}
-					else if(member.targetType == MemberData.TargetType.uNodeFunction) {
-						//TODO: fix me
-						//string data = member.startName;
-						//MemberDataUtility.GetItemName(
-						//	member.startItem,
-						//	out var gType,
-						//	out var pType);
-						//if(gType.Length > 0) {
-						//	data += String.Format("<{0}>", String.Join(", ", gType));
-						//}
-						//data += "()";
 					}
 					if(member.isStatic) {
 						return GetCorrectName(member, parameters, autoConvert: autoConvert);

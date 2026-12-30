@@ -21,6 +21,10 @@ namespace MaxyGames.UNode.Editors {
 			EnabledOutsidePlaymode,
 			Disabled,
 		}
+		public enum GridStyle {
+			Dots,
+			Lines,
+		}
 
 		public class PreferenceData {
 			[Tooltip("The default access modifier for new variable")]
@@ -69,6 +73,11 @@ namespace MaxyGames.UNode.Editors {
 				autoBackupOnSave = true,
 				dimUnusedNodes = true,
 				forceReloadGraph;
+			[Tooltip("Visual style of the graph background grid: Dots (modern) or Lines")]
+			public GridStyle gridStyle = GridStyle.Dots;
+
+			[Tooltip("If true, inline node help (hover card, port descriptions and selection help strip) is disabled.")]
+			public bool hideNodeHelp;
 
 			[Tooltip("Auto convert port mode.")]
 			public AutoConvertOption autoConvertPort = AutoConvertOption.Always;
@@ -367,6 +376,21 @@ Note: Auto Generate on Buld will always using Unity method.")]
 			}
 		}
 
+		/// <summary>
+		/// Whether inline node help (hover card, port descriptions and selection help strip) is shown in the graph editor.
+		/// </summary>
+		public static bool showNodeHelp {
+			get {
+				return !preferenceData.hideNodeHelp;
+			}
+			set {
+				if(preferenceData.hideNodeHelp == !value)
+					return;
+				preferenceData.hideNodeHelp = !value;
+				SavePreference();
+			}
+		}
+
 		private static PreferenceData _preferenceData;
 		private static bool isInitialized = false, assemblyT, isDim, isLocked, advanced;
 		private static Vector2 scrollPos;
@@ -445,6 +469,13 @@ Note: Auto Generate on Buld will always using Unity method.")]
 					preferenceData.showGrid = showGrid;
 					uNodeEditor.RefreshEditor(true);
 				}
+				if(preferenceData.showGrid) {
+					var gridStyle = (GridStyle)EditorGUILayout.EnumPopup(new GUIContent("Grid Style", "Visual style of the graph background grid"), preferenceData.gridStyle);
+					if(gridStyle != preferenceData.gridStyle) {
+						preferenceData.gridStyle = gridStyle;
+						uNodeEditor.RefreshEditor(true);
+					}
+				}
 				preferenceData.maxReloadMilis = EditorGUILayout.IntField(new GUIContent("Max Reload Milis",
 @"The max progress for loading a graph in milliseconds for each frame.
 -Reducing value will make loading graph slower but less lag for Unity.
@@ -489,6 +520,11 @@ Recommended value is between 10-100."), preferenceData.maxReloadMilis);
 				uNodeGUIUtility.ShowField(nameof(preferenceData.maxGraphBackup), preferenceData);
 				// preferenceData.isLocked = EditorGUILayout.Toggle(new GUIContent("Lock Selection"), preferenceData.isLocked);
 				uNodeGUIUtility.ShowField(nameof(preferenceData.autoRefresh), preferenceData);
+				bool showNodeHelp = EditorGUILayout.Toggle(new GUIContent("Show Node Help", "Show inline node help in the graph editor: node hover card and port descriptions."), uNodePreference.showNodeHelp);
+				if(showNodeHelp != uNodePreference.showNodeHelp) {
+					preferenceData.hideNodeHelp = !showNodeHelp;
+					UIElementGraph.RefreshNodeHelpAll();
+				}
 				uNodeGUIUtility.ShowField(nameof(preferenceData.newVariableAccessor), preferenceData);
 				uNodeGUIUtility.ShowField(nameof(preferenceData.newPropertyAccessor), preferenceData);
 				uNodeGUIUtility.ShowField(nameof(preferenceData.newFunctionAccessor), preferenceData);

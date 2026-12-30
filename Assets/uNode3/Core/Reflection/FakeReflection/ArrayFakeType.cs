@@ -15,27 +15,116 @@ namespace MaxyGames.UNode {
 		}
 
 		public override string Name => target.Name + "[]";
-		public override string FullName => target.FullName + "[]";
+		public override string FullName => ContainsGenericParameters ? null : (target.FullName ?? target.Name) + "[]";
 		public override string Namespace => target.Namespace;
 		public override Type BaseType => typeof(Array);
 		public override bool IsGenericType => false;
 		public override bool IsConstructedGenericType => false;
 		public override Assembly Assembly => target.Assembly;
-		public override string AssemblyQualifiedName => target.AssemblyQualifiedName;
+		public override string AssemblyQualifiedName => ContainsGenericParameters ? null : ReflectionUtils.InsertAssemblyQualifiedSuffix(target.AssemblyQualifiedName, "[]");
 		public override IEnumerable<CustomAttributeData> CustomAttributes => Enumerable.Empty<CustomAttributeData>();
-		public override bool ContainsGenericParameters => target.IsGenericParameter || target.IsGenericParameter && target.ContainsGenericParameters;
+		public override bool ContainsGenericParameters => target.ContainsGenericParameters;
 		public override Type DeclaringType => null;
 		public override GenericParameterAttributes GenericParameterAttributes => throw null;
 		public override Type[] GenericTypeArguments => Type.EmptyTypes;
 		public override bool IsEnum => false;
 		public override MemberTypes MemberType => MemberTypes.TypeInfo;
 		public override Type ReflectedType => null;
+		public override bool IsSZArray => true;
+		public override bool IsVariableBoundArray => false;
+		public override bool IsSerializable => true;
 
 		public override int GetArrayRank() => 1;
 		public override Type GetElementType() => target;
 		protected override bool HasElementTypeImpl() => true;
 		public override Type[] GetGenericArguments() => Type.EmptyTypes;
-		public override Type GetGenericTypeDefinition() => null;
+		public override Type GetGenericTypeDefinition() {
+			throw new InvalidOperationException("This operation is only valid on generic types.");
+		}
+
+		public override bool Equals(object obj) {
+			if(ReferenceEquals(this, obj)) {
+				return true;
+			}
+			if(obj is ArrayFakeType other) {
+				return Equals(target, other.target);
+			}
+			return false;
+		}
+
+		public override int GetHashCode() {
+			return (target != null ? target.GetHashCode() : 0) * 31 + 1;
+		}
+
+		public override string ToString() {
+			return target.ToString() + "[]";
+		}
+
+		private bool IsElementCompatible(Type elementType) {
+			if(elementType == null) {
+				return false;
+			}
+			if(target is GenericParameterType genericParameter) {
+				return genericParameter.parameter != null && genericParameter.parameter.IsValidTypeArgument(elementType);
+			}
+			if(target is GenericFakeType genericFakeType) {
+				return genericFakeType.IsAssignableFromCompatible(elementType);
+			}
+			if(target is ArrayFakeType arrayFakeType) {
+				return arrayFakeType.IsAssignableFromCompatible(elementType);
+			}
+			return ReflectionUtils.IsTypeEqual(target, elementType);
+		}
+
+		public override bool IsInstanceOfType(object o) {
+			if(ContainsGenericParameters) {
+				return false;
+			}
+			return IsValueCompatible(o);
+		}
+
+		public override bool IsAssignableFrom(Type c) {
+			if(c == null) {
+				return false;
+			}
+			if(ReferenceEquals(this, c) || Equals(c)) {
+				return true;
+			}
+			return !ContainsGenericParameters && IsAssignableFromCompatible(c);
+		}
+
+		/// <summary>
+		/// Runtime compatibility check used by uNode conversion/type-checking.
+		/// </summary>
+		public bool IsValueCompatible(object o) {
+			if(o == null) {
+				return false;
+			}
+			var valueType = o.GetType();
+			if(!valueType.IsArray) {
+				return false;
+			}
+			return IsElementCompatible(valueType.GetElementType());
+		}
+
+		/// <summary>
+		/// Runtime assignability check used by uNode conversion/type-checking.
+		/// </summary>
+		public bool IsAssignableFromCompatible(Type c) {
+			if(c == null) {
+				return false;
+			}
+			if(ReferenceEquals(this, c) || Equals(c)) {
+				return true;
+			}
+			if(c is ArrayFakeType other) {
+				return IsElementCompatible(other.target);
+			}
+			if(!c.IsArray) {
+				return false;
+			}
+			return IsElementCompatible(c.GetElementType());
+		}
 
 		public override Type MakeArrayType() {
 			return ReflectionFaker.FakeArrayType(this);
@@ -193,7 +282,7 @@ namespace MaxyGames.UNode {
 		}
 
 		protected override TypeAttributes GetAttributeFlagsImpl() {
-			return typeof(Array).Attributes;
+			return TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Serializable;
 		}
 
 		public override object[] GetCustomAttributes(bool inherit) {
@@ -209,9 +298,13 @@ namespace MaxyGames.UNode {
 			get {
 				if(_arrayInterfaces == null) {
 					var types = typeof(Array).GetInterfaces();
-					_arrayInterfaces = new Type[types.Length + 1];
-					Array.Copy(types, _arrayInterfaces, types.Length);
-					_arrayInterfaces[types.Length] = ReflectionUtils.MakeGenericType(typeof(IEnumerable<>), target);
+					var list = new List<Type>(types);
+					list.Add(ReflectionUtils.MakeGenericType(typeof(IList<>), target));
+					list.Add(ReflectionUtils.MakeGenericType(typeof(ICollection<>), target));
+					list.Add(ReflectionUtils.MakeGenericType(typeof(IEnumerable<>), target));
+					list.Add(ReflectionUtils.MakeGenericType(typeof(IReadOnlyList<>), target));
+					list.Add(ReflectionUtils.MakeGenericType(typeof(IReadOnlyCollection<>), target));
+					_arrayInterfaces = list.ToArray();
 				}
 				return _arrayInterfaces;
 			}
@@ -224,7 +317,7 @@ namespace MaxyGames.UNode {
 				if(!FilterApplyPrefixLookup(ifaces[i], name, ignoreCase)) {
 					continue;
 				}
-				if(ns != null && !ifaces[i].Namespace.Equals(ns)) {
+				if(ns != null && !string.Equals(ifaces[i].Namespace, ns)) {
 					continue;
 				}
 				return ifaces[i];

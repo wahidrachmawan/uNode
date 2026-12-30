@@ -38,6 +38,7 @@ namespace MaxyGames.UNode.Editors {
 							object str = EditorGUILayout.TextField(obj as string);
 							if(obj != str) {
 								obj = str;
+								RegisterUndo("Rename region");
 								node.name = obj as string;
 								uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
 							}
@@ -54,6 +55,9 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public void OnResized() {
+			if(nodeObject != null && nodeObject.position != layout) {
+				RegisterUndo("Resize region");
+			}
 			Teleport(layout);
 			owner.MarkRepaint(this);
 		}

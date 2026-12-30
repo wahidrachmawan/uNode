@@ -974,9 +974,26 @@ namespace MaxyGames.UNode.Editors {
 						}).ChangePosition(position.ToScreenRect());
 					}
 				}
-				else if(Event.current.button == 1 && (value.targetType == MemberData.TargetType.Method || value.targetType == MemberData.TargetType.Constructor)) {
-					if(filter.ValidMemberType.HasFlags(MemberTypes.Constructor | MemberTypes.Method)) {
-						var mPos = Event.current.mousePosition;
+				else if(Event.current.button == 1) {
+					var mPos = Event.current.mousePosition;
+					GenericMenu menu = new GenericMenu();
+					bool hasMenu = false;
+					var receiverType = AutoCompleteIntegration.GetReceiverType(value, filter);
+					if(receiverType != null) {
+						menu.AddItem(new GUIContent("Auto Complete Member..."), false, () => {
+							AutoCompleteIntegration.OpenMemberPicker(position.ToScreenRect(), receiverType, value, filter, (member) => {
+								uNodeEditorUtility.RegisterUndo(unityObject, "Change Member");
+								value.CopyFrom(member);
+								if(onChange != null) {
+									onChange(member);
+								}
+								uNodeGUIUtility.GUIChanged(unityObject);
+							});
+						});
+						hasMenu = true;
+					}
+					if((value.targetType == MemberData.TargetType.Method || value.targetType == MemberData.TargetType.Constructor) &&
+						filter.ValidMemberType.HasFlags(MemberTypes.Constructor | MemberTypes.Method)) {
 						var members = value.GetMembers(false);
 						if(members != null && members.Length == 1) {
 							var member = members[members.Length - 1];
@@ -996,8 +1013,8 @@ namespace MaxyGames.UNode.Editors {
 										methods.Add(m as MethodInfo);
 									}
 								}
-								GenericMenu menu = new GenericMenu();
 								foreach(var m in methods) {
+									hasMenu = true;
 									menu.AddItem(new GUIContent("Change Methods/" + EditorReflectionUtility.GetPrettyMethodName(m)), member == m, delegate (object obj) {
 										object[] objs = obj as object[];
 										MemberData mem = objs[0] as MemberData;
@@ -1023,13 +1040,12 @@ namespace MaxyGames.UNode.Editors {
 										}
 									}, new object[] { value, m, unityObject });
 								}
-								menu.ShowAsContext();
 							}
 							else if(value.targetType == MemberData.TargetType.Constructor) {
-								GenericMenu menu = new GenericMenu();
 								BindingFlags flag = BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
 								var ctors = member.ReflectedType.GetConstructors(flag);
 								foreach(var m in ctors) {
+									hasMenu = true;
 									menu.AddItem(new GUIContent("Change Constructors/" + EditorReflectionUtility.GetPrettyConstructorName(m)), member == m, delegate (object obj) {
 										object[] objs = obj as object[];
 										MemberData mem = objs[0] as MemberData;
@@ -1044,6 +1060,9 @@ namespace MaxyGames.UNode.Editors {
 								}
 							}
 						}
+					}
+					if(hasMenu) {
+						menu.ShowAsContext();
 					}
 				}
 			}
@@ -1546,7 +1565,66 @@ namespace MaxyGames.UNode.Editors {
 			return false;
 		}
 
+		private static Type GetSelectedType(MemberData member) {
+			if(member == null) {
+				return null;
+			}
+			if(member.targetType == MemberData.TargetType.uNodeGenericParameter) {
+				var data = member.GetGenericParameterData();
+				if(data != null) {
+					return data.genericType;
+				}
+			}
+			return member.startType;
+		}
+
+		internal static object GetSafeTargetObject(object targetObject) {
+			if(targetObject == null) {
+				return null;
+			}
+			if(targetObject is Node node) {
+				targetObject = node.nodeObject;
+			}
+			if(targetObject is UGraphElement || targetObject is UnityEngine.Object) {
+				return targetObject;
+			}
+			return null;
+		}
+
+		private static void OpenAutoCompleteTypePicker(Rect screenRect, Type currentType, Action<Type> onClick, FilterAttribute filter = null) {
+			AutoCompleteWindow.CreateWindow(screenRect, (items) => {
+				var member = CompletionEvaluator.CompletionsToMemberData(items);
+				if(member != null) {
+					var selected = GetSelectedType(member);
+					if(selected != null && (filter == null || filter.IsValidType(selected))) {
+						onClick(selected);
+						return true;
+					}
+				}
+				return false;
+			}, AutoCompleteIntegration.ForTypePicker(), AutoCompleteIntegration.GetTypeCompletionText(currentType));
+		}
+
+		private static void HandleTypeFieldContextMenu(Rect fieldRect, Type currentType, Action<Type> onClick, FilterAttribute filter = null) {
+			if(Event.current.type != EventType.MouseDown || Event.current.button != 1 || Event.current.clickCount != 1 || !fieldRect.Contains(Event.current.mousePosition)) {
+				return;
+			}
+			var menu = new GenericMenu();
+			menu.AddItem(new GUIContent("Auto Complete Type..."), false, () => {
+				OpenAutoCompleteTypePicker(GUIToScreenRect(fieldRect), currentType, onClick, filter);
+			});
+			if(currentType != null) {
+				var ms = uNodeEditorUtility.GetMonoScript(currentType);
+				if(ms != null) {
+					menu.AddItem(new GUIContent("Ping Script"), false, () => EditorGUIUtility.PingObject(ms));
+				}
+			}
+			menu.ShowAsContext();
+			Event.current.Use();
+		}
+
 		public static void EditType(Rect position, SerializedType type, GUIContent label, Action<Type> onClick, FilterAttribute filter = null, object targetObject = null) {
+			targetObject = GetSafeTargetObject(targetObject);
 			if(filter == null) {
 				filter = FilterAttribute.DefaultTypeFilter;
 			}
@@ -1566,41 +1644,39 @@ namespace MaxyGames.UNode.Editors {
 					buttonLabel.text = $"Missing: {type.typeName}";
 				}
 			}
+			buttonLabel.tooltip = string.IsNullOrEmpty(buttonLabel.tooltip) ? "Right-click: Auto Complete Type" : buttonLabel.tooltip + "\nRight-click: Auto Complete Type";
 			position = EditorGUI.PrefixLabel(position, label);
+			Rect fieldRect = position;
 			position.width -= 20;
 			if(EditorGUI.DropdownButton(position, buttonLabel, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
-				if(Event.current.shift || Event.current.control || type?.type != null && type.type.IsGenericType) {
+				if(Event.current.control && Event.current.shift) {
+					OpenAutoCompleteTypePicker(GUIToScreenRect(position), type, onClick, filter);
+				}
+				else if(Event.current.shift || Event.current.control || type?.type != null && type.type.IsGenericType) {
 					TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-						onClick(types[0].startType);
+						onClick(GetSelectedType(types[0]));
 					}, new TypeItem[] { new TypeItem(type, filter) });
 				}
 				else {
 					ItemSelector.ShowWindow(targetObject, filter, delegate (MemberData member) {
-						onClick(member.startType);
+						onClick(GetSelectedType(member));
 					}).ChangePosition(position.ToScreenRect());
 				}
 			}
-			if(position.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseDown && Event.current.button == 1 && Event.current.clickCount == 1) {
-				Type t = type;
-				if(t != null) {
-					var ms = uNodeEditorUtility.GetMonoScript(t);
-					if(ms != null) {
-						EditorGUIUtility.PingObject(ms);
-					}
-				}
-			}
+			HandleTypeFieldContextMenu(fieldRect, type, onClick, filter);
 			position.x += position.width;
 			position.width = 20;
 			if(EditorGUI.DropdownButton(position, GUIContent.none, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
 				TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-					onClick(types[0].startType);
+					onClick(GetSelectedType(types[0]));
 				}, new TypeItem[] { new TypeItem(type, filter) });
 			}
 		}
 
 		public static void EditType(Rect position, Type type, GUIContent label, Action<Type> onClick, FilterAttribute filter = null, object targetObject = null) {
+			targetObject = GetSafeTargetObject(targetObject);
 			if(filter == null) {
 				filter = new FilterAttribute(typeof(object)) { OnlyGetType = true, UnityReference = false };
 			}
@@ -1616,41 +1692,39 @@ namespace MaxyGames.UNode.Editors {
 				buttonLabel.text = type.PrettyName();
 				buttonLabel.image = uNodeEditorUtility.GetTypeIcon(type);
 			}
+			buttonLabel.tooltip = type != null && !string.IsNullOrEmpty(type.FullName) ? type.FullName + "\nRight-click: Auto Complete Type" : "Right-click: Auto Complete Type";
 			position = EditorGUI.PrefixLabel(position, label);
+			Rect fieldRect = position;
 			position.width -= 20;
 			if(EditorGUI.DropdownButton(position, buttonLabel, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
-				if(Event.current.shift || Event.current.control || type != null && type.IsGenericType) {
+				if(Event.current.control && Event.current.shift) {
+					OpenAutoCompleteTypePicker(GUIToScreenRect(position), type, onClick, filter);
+				}
+				else if(Event.current.shift || Event.current.control || type != null && type.IsGenericType) {
 					TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-						onClick(types[0].startType);
+						onClick(GetSelectedType(types[0]));
 					}, new TypeItem[] { new TypeItem(type, filter) });
 				}
 				else {
 					ItemSelector.ShowWindow(targetObject, filter, delegate (MemberData member) {
-						onClick(member.startType);
+						onClick(GetSelectedType(member));
 					}).ChangePosition(position.ToScreenRect());
 				}
 			}
-			if(position.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseDown && Event.current.button == 1 && Event.current.clickCount == 1) {
-				Type t = type;
-				if(t != null) {
-					var ms = uNodeEditorUtility.GetMonoScript(t);
-					if(ms != null) {
-						EditorGUIUtility.PingObject(ms);
-					}
-				}
-			}
+			HandleTypeFieldContextMenu(fieldRect, type, onClick, filter);
 			position.x += position.width;
 			position.width = 20;
 			if(EditorGUI.DropdownButton(position, GUIContent.none, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
 				TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-					onClick(types[0].startType);
+					onClick(GetSelectedType(types[0]));
 				}, new TypeItem[] { new TypeItem(type, filter) });
 			}
 		}
 
 		public static void EditType(SerializedType type, GUIContent label, Action<Type> onClick, FilterAttribute filter = null, object targetObject = null) {
+			targetObject = GetSafeTargetObject(targetObject);
 			var position = GetRect();
 			if(filter == null) {
 				filter = new FilterAttribute(typeof(object)) { OnlyGetType = true, UnityReference = false };
@@ -1671,36 +1745,33 @@ namespace MaxyGames.UNode.Editors {
 					buttonLabel.text = $"Missing: {type.typeName}";
 				}
 			}
+			buttonLabel.tooltip = string.IsNullOrEmpty(buttonLabel.tooltip) ? "Right-click: Auto Complete Type" : buttonLabel.tooltip + "\nRight-click: Auto Complete Type";
 			position = EditorGUI.PrefixLabel(position, label);
+			Rect fieldRect = position;
 			position.width -= 20;
 			if(EditorGUI.DropdownButton(position, buttonLabel, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
-				if(Event.current.shift || Event.current.control) {
+				if(Event.current.control && Event.current.shift) {
+					OpenAutoCompleteTypePicker(GUIToScreenRect(position), type, onClick, filter);
+				}
+				else if(Event.current.shift || Event.current.control) {
 					TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-						onClick(types[0].startType);
+						onClick(GetSelectedType(types[0]));
 					}, new TypeItem[] { new TypeItem(type, filter) });
 				}
 				else {
 					ItemSelector.ShowWindow(targetObject, filter, delegate (MemberData member) {
-						onClick(member.startType);
+						onClick(GetSelectedType(member));
 					}).ChangePosition(position.ToScreenRect());
 				}
 			}
-			if(position.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseDown && Event.current.button == 1 && Event.current.clickCount == 1) {
-				Type t = type;
-				if(t != null) {
-					var ms = uNodeEditorUtility.GetMonoScript(t);
-					if(ms != null) {
-						EditorGUIUtility.PingObject(ms);
-					}
-				}
-			}
+			HandleTypeFieldContextMenu(fieldRect, type, onClick, filter);
 			position.x += position.width;
 			position.width = 20;
 			if(EditorGUI.DropdownButton(position, GUIContent.none, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
 				TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-					onClick(types[0].startType);
+					onClick(GetSelectedType(types[0]));
 				}, new TypeItem[] { new TypeItem(type, filter) });
 			}
 			if(type?.type != null && type.type.IsGenericType) {
@@ -1711,6 +1782,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public static void EditType(Type type, GUIContent label, Action<Type> onClick, FilterAttribute filter = null, object targetObject = null) {
+			targetObject = GetSafeTargetObject(targetObject);
 			var position = GetRect();
 			if(filter == null) {
 				filter = FilterAttribute.DefaultTypeFilter;
@@ -1727,36 +1799,33 @@ namespace MaxyGames.UNode.Editors {
 				buttonLabel.text = type.PrettyName();
 				buttonLabel.image = uNodeEditorUtility.GetTypeIcon(type);
 			}
+			buttonLabel.tooltip = type != null && !string.IsNullOrEmpty(type.FullName) ? type.FullName + "\nRight-click: Auto Complete Type" : "Right-click: Auto Complete Type";
 			position = EditorGUI.PrefixLabel(position, label);
+			Rect fieldRect = position;
 			position.width -= 20;
 			if(EditorGUI.DropdownButton(position, buttonLabel, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
-				if(Event.current.shift || Event.current.control) {
+				if(Event.current.control && Event.current.shift) {
+					OpenAutoCompleteTypePicker(GUIToScreenRect(position), type, onClick, filter);
+				}
+				else if(Event.current.shift || Event.current.control) {
 					TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-						onClick(types[0].startType);
+						onClick(GetSelectedType(types[0]));
 					}, new TypeItem[] { new TypeItem(type, filter) });
 				}
 				else {
 					ItemSelector.ShowWindow(targetObject, filter, delegate (MemberData member) {
-						onClick(member.startType);
+						onClick(GetSelectedType(member));
 					}).ChangePosition(position.ToScreenRect());
 				}
 			}
-			if(position.Contains(Event.current.mousePosition) && Event.current.type == EventType.MouseDown && Event.current.button == 1 && Event.current.clickCount == 1) {
-				Type t = type;
-				if(t != null) {
-					var ms = uNodeEditorUtility.GetMonoScript(t);
-					if(ms != null) {
-						EditorGUIUtility.PingObject(ms);
-					}
-				}
-			}
+			HandleTypeFieldContextMenu(fieldRect, type, onClick, filter);
 			position.x += position.width;
 			position.width = 20;
 			if(EditorGUI.DropdownButton(position, GUIContent.none, FocusType.Keyboard) && Event.current.button == 0) {
 				GUI.changed = false;
 				TypeBuilderWindow.Show(position, targetObject, filter, (types) => {
-					onClick(types[0].startType);
+					onClick(GetSelectedType(types[0]));
 				}, new TypeItem[] { new TypeItem(type, filter) });
 			}
 			if(type != null && type.IsGenericType) {
@@ -1776,11 +1845,19 @@ namespace MaxyGames.UNode.Editors {
 				using(new EditorGUILayout.HorizontalScope()) {
 					EditorGUILayout.PrefixLabel(rawGenericArguments[index].Name);
 					var rect = uNodeGUIUtility.GetRect();
+					Rect fieldRect = rect;
 					rect.width -= 20;
-					if(EditorGUI.DropdownButton(rect, new GUIContent(arg.PrettyName(), uNodeEditorUtility.GetTypeIcon(arg), arg.FullName), FocusType.Keyboard)) {
+					if(EditorGUI.DropdownButton(rect, new GUIContent(arg.PrettyName(), uNodeEditorUtility.GetTypeIcon(arg), arg.FullName + "\nRight-click: Auto Complete Type"), FocusType.Keyboard)) {
 						var filter = new FilterAttribute();
 						filter.ToFilterGenericConstraints(rawGenericArguments[index], genericArguments);
-						if(Event.current.shift || Event.current.control) {
+						if(Event.current.control && Event.current.shift) {
+							OpenAutoCompleteTypePicker(GUIToScreenRect(rect), genericArguments[index], type => {
+								genericArguments[index] = type;
+								var changedType = ReflectionUtils.MakeGenericType(typeDefinition, genericArguments);
+								onChanged(changedType);
+							}, filter);
+						}
+						else if(Event.current.shift || Event.current.control) {
 							TypeBuilderWindow.Show(rect, targetObject, filter, (types) => {
 								genericArguments[index] = types[0].startType;
 								var changedType = ReflectionUtils.MakeGenericType(typeDefinition, genericArguments);
@@ -1794,6 +1871,15 @@ namespace MaxyGames.UNode.Editors {
 								onChanged(changedType);
 							}).ChangePosition(rect.ToScreenRect());
 						}
+					}
+					if(Event.current.type == EventType.MouseDown && Event.current.button == 1) {
+						var contextFilter = new FilterAttribute();
+						contextFilter.ToFilterGenericConstraints(rawGenericArguments[index], genericArguments);
+						HandleTypeFieldContextMenu(fieldRect, genericArguments[index], type => {
+							genericArguments[index] = type;
+							var changedType = ReflectionUtils.MakeGenericType(typeDefinition, genericArguments);
+							onChanged(changedType);
+						}, contextFilter);
 					}
 					rect.x += rect.width;
 					rect.width = 20;
@@ -2219,43 +2305,6 @@ namespace MaxyGames.UNode.Editors {
 					}
 					GUIChanged(unityObject);
 				}, ReflectionUtils.GetAttribute<FilterAttribute>(fieldAttribute), unityObject);
-				//if(EditorGUI.DropdownButton(position, new GUIContent(t != null ?
-				//	t.PrettyName(true) : string.IsNullOrEmpty(oldValue as string) ?
-				//	"null" : "Missing Type", t != null ? t.PrettyName(true) : null), FocusType.Keyboard) && Event.current.button == 0) {
-				//	GUI.changed = false;
-				//	if(Event.current.button == 0) {
-				//		FilterAttribute filter = ReflectionUtils.GetAttribute<FilterAttribute>(fieldAttribute);
-				//		if(filter == null)
-				//			filter = new FilterAttribute();
-				//		filter.OnlyGetType = true;
-				//		filter.UnityReference = false;
-				//		TypeBuilderWindow.Show(position, unityObject, filter, delegate (MemberData[] members) {
-				//			uNodeEditorUtility.RegisterUndo(unityObject, "");
-				//			oldValue = members[0].startType;
-				//			if(onChange != null) {
-				//				onChange(oldValue);
-				//			}
-				//			GUIChanged(unityObject);
-				//		}, t);
-				//	}
-				//	else {
-				//		AutoCompleteWindow.CreateWindow(GUIToScreenRect(position), (items) => {
-				//			var member = CompletionEvaluator.CompletionsToMemberData(items);
-				//			if(member != null) {
-				//				uNodeEditorUtility.RegisterUndo(unityObject, "");
-				//				oldValue = member.startType;
-				//				if(onChange != null) {
-				//					onChange(oldValue);
-				//				}
-				//				GUIChanged(unityObject);
-				//				return true;
-				//			}
-				//			return false;
-				//		}, new CompletionEvaluator.CompletionSetting() {
-				//			validCompletionKind = CompletionKind.Type | CompletionKind.Namespace | CompletionKind.Keyword,
-				//		});
-				//	}
-				//}
 				if(EditorGUI.EndChangeCheck()) {
 					uNodeEditorUtility.RegisterUndo(unityObject, "");
 					fieldValue = oldValue;
@@ -2346,9 +2395,7 @@ namespace MaxyGames.UNode.Editors {
 									return true;
 								}
 								return false;
-							}, new CompletionEvaluator.CompletionSetting() {
-								validCompletionKind = CompletionKind.Type | CompletionKind.Namespace | CompletionKind.Keyword,
-							});
+							}, AutoCompleteIntegration.ForTypePicker());
 						});
 						menu.ShowAsContext();
 					}
@@ -2570,46 +2617,6 @@ namespace MaxyGames.UNode.Editors {
 					}
 					GUIChanged(unityObject);
 				}, ReflectionUtils.GetAttribute<FilterAttribute>(fieldAttribute), unityObject);
-				//rect = EditorGUI.PrefixLabel(rect, label);
-				//if(EditorGUI.DropdownButton(rect, new GUIContent(t != null ?
-				//	t.PrettyName(true) : string.IsNullOrEmpty(oldValue as string) ?
-				//	"null" : "Missing Type", t != null ? t.PrettyName(true) : null), FocusType.Keyboard) && Event.current.button == 0) {
-				//	GUI.changed = false;
-				//	if(Event.current.button == 0) {
-				//		FilterAttribute filter = ReflectionUtils.GetAttribute<FilterAttribute>(fieldAttribute);
-				//		if(filter == null)
-				//			filter = new FilterAttribute();
-				//		filter.OnlyGetType = true;
-				//		filter.UnityReference = false;
-				//		TypeBuilderWindow.Show(rect, unityObject, filter, delegate (MemberData[] members) {
-				//			uNodeEditorUtility.RegisterUndo(unityObject, "");
-				//			oldValue = members[0].startType;
-				//			fieldValue = oldValue;
-				//			if(onChange != null) {
-				//				onChange(fieldValue);
-				//			}
-				//			GUIChanged(unityObject);
-				//		}, t);
-				//	}
-				//	else {
-				//		AutoCompleteWindow.CreateWindow(GUIToScreenRect(rect), (items) => {
-				//			var member = CompletionEvaluator.CompletionsToMemberData(items);
-				//			if(member != null) {
-				//				uNodeEditorUtility.RegisterUndo(unityObject, "");
-				//				oldValue = member.startType;
-				//				fieldValue = oldValue;
-				//				if(onChange != null) {
-				//					onChange(fieldValue);
-				//				}
-				//				GUIChanged(unityObject);
-				//				return true;
-				//			}
-				//			return false;
-				//		}, new CompletionEvaluator.CompletionSetting() {
-				//			validCompletionKind = CompletionKind.Type | CompletionKind.Namespace | CompletionKind.Keyword,
-				//		});
-				//	}
-				//}
 				EditorGUI.EndChangeCheck();
 			}
 			else if(type.IsArray) {

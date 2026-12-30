@@ -100,6 +100,7 @@ namespace MaxyGames.UNode.Editors {
 			HandleKeyboard();
 			Rect cRect = EditorGUILayout.BeginVertical("Box");
 			GUILayout.Label(new GUIContent("Type Builder"), EditorStyles.toolbarButton);
+			GUILayout.Label(new GUIContent("Right-click or Ctrl+Shift+Click a type to type-complete", "Opens the Auto Complete window prefilled with the current type name"), EditorStyles.miniLabel);
 			if(contentRect.height > 350)
 				scrollPos = EditorGUILayout.BeginScrollView(scrollPos);
 			currentEvent = Event.current;
@@ -185,16 +186,7 @@ namespace MaxyGames.UNode.Editors {
 						onChange(value.startType);
 					}).ChangePosition(rect.ToScreenRect());
 				} else {
-					AutoCompleteWindow.CreateWindow(uNodeGUIUtility.GUIToScreenRect(rect), (items) => {
-						var member = CompletionEvaluator.CompletionsToMemberData(items);
-						if(member != null) {
-							onChange(member.startType);
-							return true;
-						}
-						return false;
-					}, new CompletionEvaluator.CompletionSetting() {
-						validCompletionKind = CompletionKind.Type | CompletionKind.Namespace | CompletionKind.Keyword,
-					});
+					AutoCompleteIntegration.OpenTypePicker(uNodeGUIUtility.GUIToScreenRect(rect), type, onChange);
 				}
 			}
 			if(type.IsGenericType) {
@@ -230,9 +222,7 @@ namespace MaxyGames.UNode.Editors {
 								return true;
 							}
 							return false;
-						}, new CompletionEvaluator.CompletionSetting() {
-							validCompletionKind = CompletionKind.Type | CompletionKind.Namespace | CompletionKind.Keyword,
-						});
+						}, AutoCompleteIntegration.ForTypePicker(), AutoCompleteIntegration.GetTypeCompletionText(item.type));
 					}
 					ItemSelector.ShowAsNew(targetObject, f, delegate (MemberData value) {
 						item.Value = value;

@@ -313,10 +313,15 @@ namespace MaxyGames.UNode.Editors {
 		private readonly Dictionary<uNodeEditor.TabData, ClickableElement> _tabElementCache = new Dictionary<uNodeEditor.TabData, ClickableElement>();
 		[NonSerialized]
 		public Toolbar statusContainerView;
+		[NonSerialized]
+		private NodeHelpCard nodeHelpCard;
+		private bool nodeHelpDirty;
+		private double lastNodeHelpRefresh;
 
 		private GraphPanel graphPanel;
 
 		private ToolbarMenu zoomStatus;
+		private ToolbarToggle minimapStatus;
 		private ToolbarButton leftVisibilityBtn;
 		private ToolbarButton errorStatus;
 		private Label errorLabel;
@@ -345,6 +350,9 @@ namespace MaxyGames.UNode.Editors {
 			InitToolbar();
 			InitializeRootView();
 			InitializeGraph();
+			uNodeEditor.onChanged -= OnEditorChangedForNodeHelp;
+			uNodeEditor.onChanged += OnEditorChangedForNodeHelp;
+			nodeHelpDirty = true;
 			base.OnEnable();
 		}
 
@@ -521,7 +529,7 @@ namespace MaxyGames.UNode.Editors {
 											if(debugObject is Type) {
 												//Static Debugging
 												var type = debugObject as Type;
-												if(type.FullName == graphData.graph.GetFullGraphName()) {
+												if(type.FullName == graphData.graph.GetReflectionTypeName()) {
 													staticAction += () => {
 														menu.AddItem(new GUIContent("Static: " + type.PrettyName()), debugTarget == debugObject, delegate (object reference) {
 															KeyValuePair<object, GraphDebug.DebugData> objPair = (KeyValuePair<object, GraphDebug.DebugData>)reference;
@@ -538,7 +546,7 @@ namespace MaxyGames.UNode.Editors {
 												if(uNodeUtility.IsCastableGraph((debugObject as IInstancedGraph).OriginalGraph, graphData.graph) == false)
 													continue;
 											}
-											else if(debugObject.GetType().FullName != graphData.graph.GetFullGraphName()) {
+											else if(debugObject.GetType().FullName != graphData.graph.GetReflectionTypeName()) {
 												continue;
 											}
 											string niceName = uNodeUtility.GetObjectName(pair.Key);
@@ -936,6 +944,8 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public override void OnDisable() {
+			uNodeEditor.onChanged -= OnEditorChangedForNodeHelp;
+			nodeHelpCard = null;
 			graphPanel?.RemoveFromHierarchy();
 			graphPanel = null;
 			toolbarView?.RemoveFromHierarchy();
@@ -956,6 +966,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public override void OnNoTarget() {
+			HideNodeHelpCard(true);
 			if(graphContentView != null) {
 				graphContentView.RemoveFromHierarchy();
 				graphContentView = null;
@@ -1671,15 +1682,179 @@ namespace MaxyGames.UNode.Editors {
 			if(graphContentView == null || graphView == null) {
 				OnEnable();
 			}
+			if(nodeHelpCard != null && nodeHelpCard.isShown && !nodeHelpCard.isPinned) {
+				HideNodeHelpCard();
+			}
 			MarkReloadTabbar();
 			graphPanel?.MarkRepaint();
 			graphView.MarkRepaint(fullReload);
 			needReloadMainTab = true;
+			nodeHelpDirty = true;
+		}
+
+		protected override void OnCanvasChanged() {
+			base.OnCanvasChanged();
+			HideNodeHelpCard(true);
+			nodeHelpDirty = true;
 		}
 
 		public override void OnSelectionChanged() {
 			graphView?.OnSelectionChanged();
 		}
+
+		#region Node Help
+		private void OnEditorChangedForNodeHelp() {
+			nodeHelpDirty = true;
+		}
+
+		public static void RefreshNodeHelpAll() {
+			foreach(var w in uNodeEditor.openWindows) {
+				if(w != null && w.graphEditor is UIElementGraph editor) {
+					editor.RefreshNodeHelp();
+				}
+			}
+		}
+
+		public void RefreshNodeHelp() {
+			if(!uNodePreference.showNodeHelp) {
+				HideNodeHelpCard(true);
+			}
+		}
+
+		public bool IsNodeHelpCardPinned => nodeHelpCard != null && nodeHelpCard.isPinned && nodeHelpCard.isShown;
+		public bool HasNodeHelpCard => nodeHelpCard != null && nodeHelpCard.isShown;
+
+		public void ShowNodeHelpCard(UNodeView view, bool pin = false) {
+			if(view == null || view.nodeObject == null || !view.nodeObject.IsValid)
+				return;
+			if(!uNodePreference.showNodeHelp || graphData == null || graphData.owner == null || rootContainer == null)
+				return;
+			if(nodeHelpCard == null) {
+				nodeHelpCard = new NodeHelpCard(this);
+			}
+			if(nodeHelpCard.parent != rootContainer) {
+				rootContainer.Add(nodeHelpCard);
+			}
+			nodeHelpCard.BringToFront();
+			var info = NodeHelpUtility.GetNodeHelp(view.nodeObject, graphData.owner, false);
+			if(info == null)
+				return;
+			nodeHelpCard.Show(view, view.nodeObject, info);
+			if(pin) {
+				nodeHelpCard.SetPinned(true);
+			}
+			PositionNodeHelpCard(nodeHelpCard);
+		}
+
+		public void PositionNodeHelpCard(NodeHelpCard card) {
+			if(card == null || rootContainer == null || !card.isShown)
+				return;
+			var view = card.currentView;
+			if(view == null || view.panel == null || view.isHidden) {
+				HideNodeHelpCard(true);
+				return;
+			}
+			float rootWidth = rootContainer.layout.width;
+			float rootHeight = rootContainer.layout.height;
+			if(float.IsNaN(rootWidth) || rootWidth <= 0 || float.IsNaN(rootHeight) || rootHeight <= 0)
+				return;
+			float margin = 8f;
+			float gap = 10f;
+			float cardWidth = Mathf.Min(360f, Mathf.Max(220f, rootWidth - margin * 2));
+			card.style.width = cardWidth;
+			float cardHeight = card.layout.height > 0 ? card.layout.height : 220f;
+			Rect nodeWorld = view.worldBound;
+			Vector2 nodeTopLeft = rootContainer.WorldToLocal(new Vector2(nodeWorld.xMin, nodeWorld.yMin));
+			Vector2 nodeTopRight = rootContainer.WorldToLocal(new Vector2(nodeWorld.xMax, nodeWorld.yMin));
+			float x = nodeTopRight.x + gap;
+			if(x + cardWidth > rootWidth - margin) {
+				float leftX = nodeTopLeft.x - gap - cardWidth;
+				if(leftX >= margin) {
+					x = leftX;
+				}
+				else {
+					x = Mathf.Max(margin, rootWidth - margin - cardWidth);
+				}
+			}
+			float y = Mathf.Clamp(nodeTopLeft.y, margin, Mathf.Max(margin, rootHeight - margin - cardHeight));
+			card.style.left = x;
+			card.style.top = y;
+			card.SetMaxBodyHeight(Mathf.Clamp(rootHeight * 0.60f, 120f, 420f));
+		}
+
+		public void NotifyNodeHelpHoverExit(UNodeView view) {
+			if(nodeHelpCard == null || !nodeHelpCard.isShown || nodeHelpCard.isPinned)
+				return;
+			if(nodeHelpCard.currentView != view)
+				return;
+			ScheduleNodeHelpCardHideCheck(220);
+		}
+
+		public void OnNodeHelpCardHoverExit(NodeHelpCard card) {
+			if(card == null || card != nodeHelpCard || card.isPinned)
+				return;
+			ScheduleNodeHelpCardHideCheck(220);
+		}
+
+		public void OnNodeHelpCardPinReleased(NodeHelpCard card) {
+			if(card == null || card != nodeHelpCard || card.isPinned)
+				return;
+			var view = card.currentView;
+			if(card.isCardHovered || (view != null && view.IsHelpHovered))
+				return;
+			HideNodeHelpCard();
+		}
+
+		private void ScheduleNodeHelpCardHideCheck(long delayMs) {
+			if(rootContainer == null)
+				return;
+			UIElementUtility.ScheduleOnce(rootContainer, () => {
+				if(nodeHelpCard == null || !nodeHelpCard.isShown || nodeHelpCard.isPinned)
+					return;
+				if(nodeHelpCard.isCardHovered)
+					return;
+				var view = nodeHelpCard.currentView;
+				if(view != null && view.IsHelpHovered)
+					return;
+				HideNodeHelpCard();
+			}, delayMs);
+		}
+
+		public void HideNodeHelpCardIfNotPinned() {
+			if(nodeHelpCard != null && nodeHelpCard.isShown && !nodeHelpCard.isPinned) {
+				HideNodeHelpCard();
+			}
+		}
+
+		public void NotifyNodeHelpNodeRemoved(UNodeView view) {
+			if(nodeHelpCard != null && nodeHelpCard.currentView == view) {
+				HideNodeHelpCard(true);
+			}
+		}
+
+		public void HideNodeHelpCard(bool resetPin = true) {
+			if(nodeHelpCard == null)
+				return;
+			nodeHelpCard.Hide(resetPin);
+		}
+
+		private void RefreshPinnedNodeHelpCard() {
+			if(nodeHelpCard == null || !nodeHelpCard.isShown || !nodeHelpCard.isPinned)
+				return;
+			var view = nodeHelpCard.currentView;
+			if(view == null || view.isHidden || view.panel == null || view.nodeObject == null || !view.nodeObject.IsValid || graphData == null || graphData.owner == null) {
+				HideNodeHelpCard(true);
+				return;
+			}
+			var info = NodeHelpUtility.GetNodeHelp(view.nodeObject, graphData.owner, false);
+			if(info == null) {
+				HideNodeHelpCard(true);
+				return;
+			}
+			nodeHelpCard.Show(view, view.nodeObject, info);
+			PositionNodeHelpCard(nodeHelpCard);
+		}
+		#endregion
 
 		public override void OnSearchChanged(string search) {
 			base.OnSearchChanged(search);
@@ -1978,6 +2153,38 @@ namespace MaxyGames.UNode.Editors {
 				statusContainerView.Add(dimStatus);
 				#endregion
 
+				#region Node Help
+				var helpStatus = new ToolbarToggle() {
+					name = "status-help",
+					text = "Help",
+					tooltip = "Show inline node help: hover a node for its description, ports and generated C#, and see help for the selected node above this bar.",
+				};
+				helpStatus.SetValueWithoutNotify(uNodePreference.showNodeHelp);
+				helpStatus.RegisterValueChangedCallback(evt => {
+					uNodePreference.showNodeHelp = evt.newValue;
+					RefreshNodeHelpAll();
+				});
+				statusContainerView.Add(helpStatus);
+				#endregion
+
+				#region Minimap
+				var minimapTheme = UIElementUtility.Theme;
+				if(minimapTheme != null) {
+					minimapStatus = new ToolbarToggle() {
+						name = "status-minimap",
+						text = "Map",
+						tooltip = "Show or hide the minimap",
+					};
+					minimapStatus.SetValueWithoutNotify(minimapTheme.enableMinimap);
+					minimapStatus.RegisterValueChangedCallback(evt => {
+						minimapTheme.enableMinimap = evt.newValue;
+						uNodeEditorUtility.MarkDirty(minimapTheme);
+						graphView?.ToggleMinimap(evt.newValue);
+					});
+					statusContainerView.Add(minimapStatus);
+				}
+				#endregion
+
 				statusContainerView.Add(new ToolbarSpacer() {
 					flex = true,
 				});
@@ -2089,6 +2296,8 @@ namespace MaxyGames.UNode.Editors {
 		public override void DrawMainTab(uNodeEditor window) {
 			base.DrawMainTab(window);
 			SetGraphToolbarVisible(false);
+			HideNodeHelpCard(true);
+			nodeHelpDirty = true;
 			if(rootContent == null) {
 				OnEnable();
 			}
@@ -2125,10 +2334,18 @@ namespace MaxyGames.UNode.Editors {
 			if(mainTabView?.parent != null) {
 				mainTabView.RemoveFromHierarchy();
 			}
+			if(nodeHelpDirty && EditorApplication.timeSinceStartup - lastNodeHelpRefresh >= 0.4) {
+				nodeHelpDirty = false;
+				lastNodeHelpRefresh = EditorApplication.timeSinceStartup;
+				RefreshPinnedNodeHelpCard();
+			}
 
 			if(Event.current.type == EventType.Repaint && uNodeThreadUtility.frame % 2 == 0) {
 				zoomScale = graphView.scale;
 				zoomStatus.text = "Zoom : " + zoomScale.ToString("F2");
+				if(minimapStatus != null && UIElementUtility.Theme != null) {
+					minimapStatus.SetValueWithoutNotify(UIElementUtility.Theme.enableMinimap);
+				}
 				if(graphPanelView != null) {
 					if(uNodeEditor.SavedData.leftVisibility) {
 						if(uNodeEditor.SavedData.graphPanelPosition == PanelPosition.Right) {

@@ -46,7 +46,7 @@ namespace MaxyGames.UNode {
 		private readonly string m_fullTypeName;
 
 		public RuntimePartialGraphType(GraphAsset target) : base(target) {
-			m_fullTypeName = target != null ? target.GetFullGraphName() : string.Empty;
+			m_fullTypeName = target != null ? target.GetReflectionTypeName() : string.Empty;
 			if(target != null) {
 				m_ownerAssets.Add(target);
 			}
@@ -87,6 +87,16 @@ namespace MaxyGames.UNode {
 			}
 			catch {
 				return false;
+			}
+		}
+
+		protected override IEnumerable<IScriptGraphType> GetNestedScriptTypes() {
+			foreach(var half in ((IPartialGraphType)this).ownerAssets) {
+				if(half is IScriptGraphType scriptType && scriptType.CanHaveNestedTypes()) {
+					foreach(var nestedType in scriptType.GetNestedTypes()) {
+						yield return nestedType;
+					}
+				}
 			}
 		}
 

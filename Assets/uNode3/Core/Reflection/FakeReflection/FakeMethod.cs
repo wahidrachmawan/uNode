@@ -64,7 +64,7 @@ namespace MaxyGames.UNode {
 		private ParameterInfo[] parameters;
 		private Type returnType;
 
-		public override ICustomAttributeProvider ReturnTypeCustomAttributes => target.ReturnTypeCustomAttributes;
+		public override ICustomAttributeProvider ReturnTypeCustomAttributes => ReturnParameter;
 		public override MethodAttributes Attributes => target.Attributes;
 		public override RuntimeMethodHandle MethodHandle => target.MethodHandle;
 		public override Type DeclaringType => target.DeclaringType;
@@ -72,6 +72,18 @@ namespace MaxyGames.UNode {
 		public override Type ReflectedType => target.ReflectedType;
 		public override Type ReturnType => returnType ?? target.ReturnType;
 		public override bool IsGenericMethod => true;
+		public override bool ContainsGenericParameters {
+			get {
+				for(int i = 0; i < typeArguments.Length; i++) {
+					if(typeArguments[i] != null && typeArguments[i].ContainsGenericParameters) {
+						return true;
+					}
+				}
+				return false;
+			}
+		}
+		private RuntimeReturnParameter returnParameter;
+		public override ParameterInfo ReturnParameter => returnParameter ?? (returnParameter = new RuntimeReturnParameter(this));
 		public object Original => target;
 		public bool IsNativeMember {
 			get {
@@ -112,10 +124,10 @@ namespace MaxyGames.UNode {
 						}
 						throw new Exception("Couldn't resolve generic parameter of: " + type + "\nNo matching arguments found");
 					});
-					parameters[i] = new RuntimeParameterInfo(param[i].Name, constructedType, param[i].Attributes);
+					parameters[i] = new RuntimeParameterInfo(param[i].Name, constructedType, param[i].Attributes, this, i, param[i].HasDefaultValue, param[i].HasDefaultValue ? param[i].DefaultValue : null);
 				}
 				else {
-					parameters[i] = param[i];
+					parameters[i] = new RuntimeParameterInfo(param[i].Name, param[i].ParameterType, param[i].Attributes, this, i, param[i].HasDefaultValue, param[i].HasDefaultValue ? param[i].DefaultValue : null);
 				}
 			}
 			returnType = ReflectionUtils.ReplaceUnconstructedType(nativeMethod.ReturnType, type => {
@@ -213,11 +225,21 @@ namespace MaxyGames.UNode {
 			if(m_nativeMethod == null) {
 				Type[] types = new Type[typeArguments.Length];
 				for(int i = 0; i < typeArguments.Length; i++) {
-					types[i] = ReflectionUtils.GetNativeType(typeArguments[i], true);
+					types[i] = ReflectionUtils.GetNativeFallbackType(typeArguments[i]);
 				}
 				m_nativeMethod = target.MakeGenericMethod(types);
 			}
 			return m_nativeMethod;
+		}
+
+		public override string ToString() {
+			var genericArgs = GetGenericArguments();
+			string name = Name;
+			if(genericArgs.Length > 0) {
+				name += "[" + string.Join(", ", genericArgs.Select(ReflectionUtils.FormatTypeName)) + "]";
+			}
+			var parameters = GetParameters();
+			return ReflectionUtils.FormatTypeName(ReturnType) + " " + name + "(" + string.Join(", ", parameters.Select(p => ReflectionUtils.FormatTypeName(p.ParameterType))) + ")";
 		}
 
 		public MemberInfo GetNativeMember() {

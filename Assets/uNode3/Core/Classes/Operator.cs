@@ -246,7 +246,7 @@ namespace MaxyGames.UNode {
 
 		public static object Convert(object value, Type type) {
 			if(type is RuntimeType) {
-				if(type.IsInstanceOfType(value)) {
+				if(ReflectionUtils.IsInstanceOfType(type, value)) {
 					return value;
 				}
 				if(value is GameObject gameObject) {
@@ -258,7 +258,7 @@ namespace MaxyGames.UNode {
 				//else if(type.IsInterface) {
 				//	return value;
 				//}
-				else if(!type.IsInstanceOfType(value) && !(value is RuntimeType)) {
+				else if(!ReflectionUtils.IsInstanceOfType(type, value) && !(value is RuntimeType)) {
 					throw new Exception($"Cannot convert '{ReflectionUtils.GetObjectType(value).FullName}' to {type.FullName}");
 				}
 				// else if(value is ScriptableObject scriptableObject) {
@@ -304,7 +304,7 @@ namespace MaxyGames.UNode {
 
 		public static bool TypeIs(object value, Type type) {
 			if(type is RuntimeType) {
-				return type.IsInstanceOfType(value);
+				return ReflectionUtils.IsInstanceOfType(type, value);
 			}
 			return Operators.TypeIs(value, type);
 		}

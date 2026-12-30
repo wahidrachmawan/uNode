@@ -20,8 +20,10 @@ namespace MaxyGames.UNode.Editors {
 		public bool enableMinimap = true;
 		[Range(0.1f, 1)]
 		public float minimapOpacity = 0.6f;
-		public Color minimapViewportColor = new Color(1f, 1f, 0f, 0.35f);
-		public Color minimapSelectedNodeColor = new Color(1f, 1f, 1f, 0.5f);
+		public Color minimapViewportColor = new Color(0.106f, 0.337f, 0.671f, 0.9f);
+		public Color minimapSelectedNodeColor = new Color(0.42f, 0.68f, 1f, 0.95f);
+		public Color minimapViewportFillColor = new Color(0.106f, 0.337f, 0.671f, 0.16f);
+		public Color minimapSearchMatchColor = new Color(1f, 0.78f, 0.25f, 0.95f);
 
 		public enum MinimapType {
 			Floating,

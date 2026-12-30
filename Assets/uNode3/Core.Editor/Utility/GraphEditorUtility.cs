@@ -37,6 +37,7 @@ namespace MaxyGames.UNode.Editors {
 				public List<ParameterData> parameters;
 				public GenericParameterData[] genericParameters;
 				public List<AttributeData> attributes;
+				public Function source;
 			}
 
 			class CopiedVariableData {
@@ -145,10 +146,12 @@ namespace MaxyGames.UNode.Editors {
 					f.returnType = returnType;
 					f.modifier = modifier;
 					f.genericParameters = genericParameters;
+					f.EnsureGenericParameterOwners();
 					f.attributes = attributes;
 					postAction?.Invoke(f);
 				});
 				function.Entry.EnsureRegistered();
+				RemapGenericParameterReferences(function, copied.source, function);
 				return function;
 			}
 
@@ -188,6 +191,7 @@ namespace MaxyGames.UNode.Editors {
 					parameters = DuplicateFunctionParameters(function.parameters),
 					genericParameters = DuplicateGenericParameters(function.genericParameters),
 					attributes = DuplicateAttributeList(function.attributes),
+					source = function,
 				};
 			}
 
@@ -321,9 +325,11 @@ namespace MaxyGames.UNode.Editors {
 				function.modifier = CopyFunctionModifier(copied.modifier);
 				function.parameters = DuplicateFunctionParameters(copied.parameters);
 				function.genericParameters = DuplicateGenericParameters(copied.genericParameters);
+				function.EnsureGenericParameterOwners();
 				function.attributes = DuplicateAttributeList(copied.attributes);
 				property.AddChild(function);
 				function.Entry.EnsureRegistered();
+				RemapGenericParameterReferences(function, copied.source, function);
 				return function;
 			}
 
@@ -1926,6 +1932,175 @@ namespace MaxyGames.UNode.Editors {
 			}
 		}
 
+		private static bool ForEachGenericParameterTarget(object target, Func<SerializedType, bool> onSerializedType, Func<MemberData, bool> onMemberData) {
+			if(target == null)
+				return false;
+			return Analizer.AnalizeObjectIncludingNode(target, obj => {
+				if(obj is SerializedType serializedType) {
+					return onSerializedType(serializedType);
+				}
+				if(obj is MemberData memberData) {
+					return onMemberData(memberData);
+				}
+				return false;
+			});
+		}
+
+		/// <summary>
+		/// Remap generic parameter references from one function to another inside the given element (used when duplicating/pasting).
+		/// </summary>
+		public static void RemapGenericParameterReferences(UGraphElement element, Function sourceFunction, Function targetFunction) {
+			if(element == null || sourceFunction == null || targetFunction == null || ReferenceEquals(sourceFunction, targetFunction))
+				return;
+			ForEachGenericParameterTarget(element,
+				serializedType => serializedType.RemapTypeDataReference(reference => reference is FunctionRef functionRef && functionRef.reference == sourceFunction ? new FunctionRef(targetFunction) : null),
+				memberData => memberData.RemapGenericParameterReference(sourceFunction, targetFunction));
+		}
+
+		/// <summary>
+		/// Rename a generic parameter of a function and rewrite all references in its graph.
+		/// </summary>
+		public static void RenameGenericParameter(Function function, string oldName, string newName) {
+			if(function == null || string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName) || oldName == newName)
+				return;
+			var graph = function.graphContainer;
+			if(graph == null)
+				return;
+			ForEachGenericParameterTarget(graph,
+				serializedType => serializedType.RenameGenericParameterReference(function, oldName, newName),
+				memberData => memberData.RenameGenericParameterReference(function, oldName, newName));
+		}
+
+		/// <summary>
+		/// Unity message function names that cannot be generic.
+		/// </summary>
+		private static readonly HashSet<string> unityMessageNames = new HashSet<string> {
+			"Awake", "Start", "Update", "FixedUpdate", "LateUpdate",
+			"OnEnable", "OnDisable", "OnDestroy", "OnValidate", "Reset",
+			"OnTriggerEnter", "OnTriggerExit", "OnTriggerStay",
+			"OnCollisionEnter", "OnCollisionExit", "OnCollisionStay",
+			"OnControllerColliderHit", "OnGUI",
+			"OnApplicationQuit", "OnApplicationPause", "OnApplicationFocus",
+			"OnBecameVisible", "OnBecameInvisible",
+			"OnDrawGizmos", "OnDrawGizmosSelected",
+			"OnAnimatorMove", "OnAnimatorIK",
+			"OnMouseDown", "OnMouseUp", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag", "OnMouseUpAsButton",
+			"OnParticleCollision", "OnPreRender", "OnPostRender", "OnRenderObject", "OnWillRenderObject",
+			"OnTransformChildrenChanged", "OnTransformParentChanged", "OnRectTransformDimensionsChange",
+		};
+
+		/// <summary>
+		/// Returns true when the function is a Unity message (e.g. Start, Update) on a MonoBehaviour graph.
+		/// </summary>
+		public static bool IsUnityMessageFunction(Function function) {
+			if(function == null || string.IsNullOrEmpty(function.name) || !unityMessageNames.Contains(function.name))
+				return false;
+			var graph = function.graphContainer;
+			if(graph == null)
+				return false;
+			var inheritType = graph.GetGraphInheritType();
+			return inheritType != null && typeof(UnityEngine.MonoBehaviour).IsAssignableFrom(inheritType);
+		}
+
+		public static bool HasGenericParameterReferences(Function function, string name) {
+			if(function == null || string.IsNullOrEmpty(name))
+				return false;
+			var graph = function.graphContainer;
+			if(graph == null)
+				return false;
+			return ForEachGenericParameterTarget(graph,
+				serializedType => serializedType.HasGenericParameterReference(function, name),
+				memberData => memberData.HasGenericParameterReference(function, name));
+		}
+
+		/// <summary>
+		/// Replace generic parameter references in a graph with their constraint type (or object).
+		/// Used when converting to a graph type that does not support generic functions.
+		/// </summary>
+		public static void ConvertGenericParametersToConstraints(IGraph graph) {
+			if(graph == null)
+				return;
+			ForEachGenericParameterTarget(graph,
+				serializedType => serializedType.ResolveGenericParameterToConstraint(),
+				memberData => {
+					bool changed = memberData.ResolveGenericParameterToConstraint();
+					changed |= memberData.StartSerializedType.ResolveGenericParameterToConstraint();
+					changed |= memberData.TargetSerializedType.ResolveGenericParameterToConstraint();
+					return changed;
+				});
+		}
+
+		/// <summary>
+		/// Copy generic parameters and constraints from a native method to the function.
+		/// Returns the generic parameter types used for signature substitution.
+		/// </summary>
+		public static Type[] CopyGenericParametersFromMethod(Function function, MethodInfo method) {
+			var genericArguments = method.GetGenericArguments();
+			var genericParameters = new GenericParameterData[genericArguments.Length];
+			var genericTypes = new Type[genericArguments.Length];
+			for(int i = 0; i < genericArguments.Length; i++) {
+				genericParameters[i] = GenericParameterData.CreateFrom(genericArguments[i]);
+				genericParameters[i].owner = function;
+				genericTypes[i] = genericParameters[i].genericType;
+				var unsupported = GenericParameterData.GetUnsupportedConstraintMessage(genericArguments[i]);
+				if(unsupported != null) {
+					Debug.LogWarning($"Generic parameter '{genericArguments[i].Name}' on method '{method.Name}' has constraints that cannot be fully represented: {unsupported}.");
+				}
+			}
+			function.genericParameters = genericParameters;
+			return genericTypes;
+		}
+
+		/// <summary>
+		/// Substitute native generic parameters in the method return and parameter types with the function generic parameters.
+		/// </summary>
+		public static void SubstituteMethodSignature(Function function, MethodInfo method, Type[] genericTypes) {
+			var genericArguments = method.GetGenericArguments();
+			function.returnType = GenericParameterData.SubstituteGenericParameters(method.ReturnType, genericArguments, genericTypes);
+			var parameters = method.GetParameters();
+			if(function.parameters == null) {
+				function.parameters = new List<ParameterData>();
+			}
+			for(int i = 0; i < parameters.Length; i++) {
+				var parameter = parameters[i];
+				var parameterType = parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType() : parameter.ParameterType;
+				var type = GenericParameterData.SubstituteGenericParameters(parameterType, genericArguments, genericTypes);
+				if(i < function.parameters.Count) {
+					function.parameters[i].type = type;
+				}
+				else {
+					var parameterData = new ParameterData(parameter) { defaultValue = parameter.DefaultValue };
+					parameterData.type = type;
+					function.parameters.Add(parameterData);
+				}
+			}
+		}
+
+		/// <summary>
+		/// Validate a generic parameter name for the given function.
+		/// </summary>
+		public static bool ValidateGenericParameterName(Function function, GenericParameterData parameter, string name, out string error) {
+			error = null;
+			if(string.IsNullOrWhiteSpace(name)) {
+				error = "Generic parameter name cannot be empty.";
+				return false;
+			}
+			if(uNodeUtility.AutoCorrectName(name) != name) {
+				error = $"'{name}' is not a valid C# identifier.";
+				return false;
+			}
+			if(function != null && function.genericParameters != null) {
+				for(int i = 0; i < function.genericParameters.Length; i++) {
+					var other = function.genericParameters[i];
+					if(other != null && !ReferenceEquals(other, parameter) && other.name == name) {
+						error = $"Duplicate generic parameter name: '{name}'.";
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+
 		//TODO: fix me
 #if false
 		/// <summary>
@@ -2391,7 +2566,12 @@ namespace MaxyGames.UNode.Editors {
 				foreach(var type in generatedData.types) {
 					if(type is ITypeWithScriptData typeWithScriptData) {
 						if(generatedData.classNames.TryGetValue(typeWithScriptData, out var className)) {
-							typeWithScriptData.ScriptData.selfTypeData.typeName = settings.nameSpace.Add(".") + className;
+							if(typeWithScriptData is IScriptGraphType scriptType && scriptType.IsNested()) {
+								typeWithScriptData.ScriptData.selfTypeData.typeName = scriptType.GetReflectionFullName(settings.nameSpace);
+							}
+							else {
+								typeWithScriptData.ScriptData.selfTypeData.typeName = settings.nameSpace.Add(".") + className;
+							}
 							uNodeEditorUtility.MarkDirty(typeWithScriptData as UnityEngine.Object);//this will ensure the graph will be saved
 																								   // Skip on generating in background
 																								   // if (!settings.isAsync) { 

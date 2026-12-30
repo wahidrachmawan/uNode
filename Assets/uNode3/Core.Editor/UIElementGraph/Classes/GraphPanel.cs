@@ -37,7 +37,7 @@ namespace MaxyGames.UNode.Editors {
 
 		private uNodeEditor.TabData tabData => graphEditor.tabData;
 
-		VisualElement classContainer, variableContainer, propertyContainer, graphContainer, functionContainer, eventContainer, constructorContainer, namespaceElement, localContainer, nestedContainer;
+		VisualElement classContainer, variableContainer, propertyContainer, graphContainer, functionContainer, eventContainer, constructorContainer, namespaceElement, localContainer;
 		ClickableElement namespaceButton, classAddButton, functionAddButton, graphAddButton;
 		Dictionary<object, ClickableElement> contentMap = new Dictionary<object, ClickableElement>();
 		string searchFilter = string.Empty;
@@ -61,7 +61,7 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		[SerializeField]
-		bool showClasses = true, showVariables = true, showProperties = true, showFunctions = true, showGraphs = true, showEvents = true, showConstructors = true, showLocal = true, showNested = true;
+		bool showClasses = true, showVariables = true, showProperties = true, showFunctions = true, showGraphs = true, showEvents = true, showConstructors = true, showLocal = true;
 
 		public GraphPanel(UIElementGraph graph) {
 			try {
@@ -350,27 +350,6 @@ namespace MaxyGames.UNode.Editors {
 					ReloadView();
 				});
 			}
-			{//Nested Types
-				VisualElement header = scroll.Q("nestedtypes");
-				header.SetDisplay(false);
-				nestedContainer = header.Q("contents");
-				var icon = header.Q("title-icon") as Image;
-				icon.image = uNodeEditorUtility.GetTypeIcon(typeof(TypeIcons.GraphIcon));
-				icon.parent.Add(new VisualElement() { name = "spacer" });
-				var plusElement = new ClickableElement("+") {
-					name = "title-button-add",
-				};
-				plusElement.onClick = (_) => {
-					plusElement.menu = new DropdownMenu();
-					CreateNestedTypesMenu(plusElement.menu, graphData.graph as IGraphWithNestedTypes);
-				};
-				icon.parent.Add(plusElement);
-				var toggle = header.Q("expanded") as Foldout;
-				toggle.RegisterValueChangedCallback(evt => {
-					showNested = evt.newValue;
-					ReloadView();
-				});
-			}
 		}
 
 		private bool HasSearchFilter {
@@ -398,6 +377,9 @@ namespace MaxyGames.UNode.Editors {
 				if(!string.IsNullOrEmpty(name))
 					return name;
 			}
+			if(element is Function function && function.genericParameters != null && function.genericParameters.Length > 0) {
+				return function.GetDisplayNameWithGenericParameters();
+			}
 			return element.name ?? string.Empty;
 		}
 
@@ -413,6 +395,82 @@ namespace MaxyGames.UNode.Editors {
 			}
 			return displayName ?? string.Empty;
 		}
+
+		bool TryBuildTypeItem(UnityEngine.Object obj, bool filter, out TreeViewItemData<UnityEngine.Object> result) {
+			bool selfMatch = !filter || MatchesSearch(GetUnityObjectDisplayName(obj)) ||
+				(obj is IScriptGraphType scriptType && MatchesSearch(scriptType.GetDisplayTypeName()));
+			var children = new List<TreeViewItemData<UnityEngine.Object>>();
+			if(obj is IScriptGraphType parentType) {
+				foreach(var child in parentType.GetNestedTypes()) {
+					if(child is UnityEngine.Object childObj) {
+						if(TryBuildTypeItem(childObj, filter && !selfMatch, out var childItem))
+							children.Add(childItem);
+					}
+				}
+			}
+			if(!selfMatch && children.Count == 0) {
+				result = default;
+				return false;
+			}
+			result = new TreeViewItemData<UnityEngine.Object>(obj.GetHashCode(), obj, children);
+			return true;
+		}
+
+		void ExpandTypeItems(TreeView treeView, IEnumerable<TreeViewItemData<UnityEngine.Object>> items) {
+			foreach(var item in items) {
+				var children = item.children != null ? item.children.ToList() : null;
+				if(children == null || children.Count == 0)
+					continue;
+				try {
+					treeView.ExpandItem(item.id);
+				}
+				catch { }
+				ExpandTypeItems(treeView, children);
+			}
+		}
+
+		void CreateNestedType(IScriptGraph scriptGraph, Type type, IScriptGraphType parent, string baseName, bool isStruct = false) {
+			var created = ScriptGraphEditorUtility.CreateScriptType(scriptGraph, type, parent, baseName, isStruct);
+			if(created != null) {
+				graphEditor.Refresh();
+				uNodeEditor.Open(created);
+			}
+		}
+
+		void ShowRenameScriptTypePopup(Vector2 mPos, IScriptGraph scriptGraph, IScriptGraphType scriptType) {
+			string tempName = scriptType.ScriptName;
+			string error = null;
+			ActionPopupWindow.Show(
+				() => {
+					tempName = EditorGUILayout.TextField("Name", tempName);
+					if(!string.IsNullOrEmpty(error)) {
+						EditorGUILayout.HelpBox(error, MessageType.Error);
+					}
+				},
+				onGUIBottom: () => {
+					if(GUILayout.Button("Apply") || Event.current.keyCode == KeyCode.Return) {
+						if(tempName != scriptType.ScriptName) {
+							if(ScriptGraphEditorUtility.TryRenameScriptType(scriptGraph, scriptType, tempName, out var renameError, out var externalReferences)) {
+								error = null;
+								ActionPopupWindow.CloseLast();
+								uNodeGUIUtility.GUIChangedMajor(scriptType as UnityEngine.Object);
+								graphEditor.Refresh();
+								if(externalReferences != null && externalReferences.Count > 0) {
+									string message = $"Renamed to '{tempName}'.\n\nThe following graphs still reference the old compiled type name and need to be recompiled:\n\n{ScriptGraphEditorUtility.FormatReferenceList(externalReferences)}";
+									EditorUtility.DisplayDialog("Rename Script Type", message, "OK");
+								}
+							}
+							else {
+								error = renameError;
+							}
+						}
+						else {
+							ActionPopupWindow.CloseLast();
+						}
+					}
+				}).ChangePosition(mPos).headerName = "Rename Script Type";
+		}
+
 
 		public void Dispose() {
 			uNodeEditor.onChanged -= OnEditorChanged;
@@ -512,7 +570,7 @@ namespace MaxyGames.UNode.Editors {
 
 			var data = new PanelData();
 			content.userData = data;
-			content.label.text = graphElement.name;
+			content.label.text = GetElementDisplayName(graphElement);
 
 			uNodeThreadUtility.Queue(() => {
 				UpdateView(content);
@@ -1387,24 +1445,43 @@ namespace MaxyGames.UNode.Editors {
 									}
 									evt.menu.AppendSeparator("");
 									if(tabData.owner is IScriptGraph scriptGraph) {
-										if(unityObject is IScriptGraphType) {
+										if(unityObject is IScriptGraphType scriptType) {
+											if(scriptType.CanHaveNestedTypes()) {
+												evt.menu.AppendAction("New Nested Type/Class", act => CreateNestedType(scriptGraph, typeof(ClassScript), scriptType, "newNestedClass"));
+												evt.menu.AppendAction("New Nested Type/Struct", act => CreateNestedType(scriptGraph, typeof(ClassScript), scriptType, "newNestedStruct", true));
+												evt.menu.AppendAction("New Nested Type/Interface", act => CreateNestedType(scriptGraph, typeof(InterfaceScript), scriptType, "newNestedInterface"));
+												evt.menu.AppendAction("New Nested Type/Enum", act => CreateNestedType(scriptGraph, typeof(EnumScript), scriptType, "newNestedEnum"));
+												if(ScriptTypeClipboardUtility.CanPaste(scriptGraph)) {
+													evt.menu.AppendAction("Paste as Nested", act => {
+														var pasted = ScriptTypeClipboardUtility.Paste(scriptGraph, scriptType);
+														if(pasted != null) {
+															graphEditor.Refresh();
+														}
+													});
+												}
+											}
+											evt.menu.AppendAction("Rename", act => {
+												ShowRenameScriptTypePopup(mPos, scriptGraph, scriptType);
+											});
 											evt.menu.AppendAction("Duplicate", act => {
-												var clone = UnityEngine.Object.Instantiate(unityObject);
-												clone.name = unityObject.name + "_clone";
-												scriptGraph.TypeList.AddType(clone as IScriptGraphType, scriptGraph);
-												AssetDatabase.AddObjectToAsset(clone, scriptGraph as UnityEngine.Object);
-												AssetDatabase.SaveAssetIfDirty(scriptGraph as UnityEngine.Object);
-												graphEditor.Refresh();
+												var clone = ScriptGraphEditorUtility.DuplicateScriptType(scriptGraph, scriptType);
+												if(clone != null) {
+													graphEditor.Refresh();
+												}
 											});
 											evt.menu.AppendAction("Copy", act => {
-												ScriptTypeClipboardUtility.Copy(unityObject as IScriptGraphType);
+												ScriptTypeClipboardUtility.Copy(scriptType);
 											});
 											evt.menu.AppendAction("Remove", act => {
-												Undo.SetCurrentGroupName("Remove classes: " + unityObject);
-												Undo.RegisterFullObjectHierarchyUndo(scriptGraph as UnityEngine.Object, "");
-												Undo.DestroyObjectImmediate(unityObject);
-												scriptGraph.TypeList.RemoveType(unityObject as IScriptGraphType);
-												graphEditor.Refresh();
+												var references = ScriptGraphEditorUtility.FindScriptTypeReferences(scriptGraph, scriptType);
+												if(references.Count > 0) {
+													string message = $"The type '{scriptType.ScriptName}' is referenced by:\n\n{ScriptGraphEditorUtility.FormatReferenceList(references)}\n\nRemove it and its nested types anyway?";
+													if(!EditorUtility.DisplayDialog("Remove Script Type", message, "Remove", "Cancel"))
+														return;
+												}
+												if(ScriptGraphEditorUtility.RemoveScriptType(scriptGraph, scriptType, references.Count > 0)) {
+													graphEditor.Refresh();
+												}
 											});
 										}
 									}
@@ -1414,35 +1491,12 @@ namespace MaxyGames.UNode.Editors {
 											CreateNewConstructor(graph.GraphData.constructorContainer);
 										});
 									}
-									//TODO: support for nested type
-									//if(unityObject is IGraphWithNestedTypes nestedTypes) {
-									//	evt.menu.AppendSeparator("");
-									//	evt.menu.AppendAction("New Nested Types", null, DropdownMenuAction.AlwaysDisabled);
-									//	evt.menu.AppendSeparator("");
-									//	CreateNestedTypesMenu(evt.menu, root as INestedClassSystem);
-									//}
 
 									var menus = GraphManipulator.GetAllMenuForGraph(graphEditor, mPos);
 									foreach(var m in menus) {
 										evt.menu.MenuItems().Add(m.menu);
 									}
 								};
-
-								//TODO: add support for nested types
-								//var toggle = element.parent.parent.Q<Toggle>();
-								//if(toggle != null) {
-								//	var data = toggle[0].userData as EventCallback<ChangeEvent<bool>>;
-								//	if(data == null) {
-								//		data = evt => {
-								//			graphElement.expanded = evt.newValue;
-								//		};
-								//		toggle[0].userData = data;
-								//	}
-								//	else {
-								//		toggle.UnregisterValueChangedCallback(data);
-								//	}
-								//	toggle.RegisterValueChangedCallback(data);
-								//}
 							});
 						//To make sure we are handling selection manually
 						treeView.selectionType = SelectionType.None;
@@ -1456,33 +1510,7 @@ namespace MaxyGames.UNode.Editors {
 							var scriptGraph = tabData.owner as IScriptGraph;
 							//Create the dragger handler
 							var dragger = new TreeViewDragger(treeView);
-							var dragController = new TreeViewCustomDragAndDropController(treeView, (id, parentId, childIndex) => {
-								Undo.RegisterCompleteObjectUndo(tabData.owner, "reorder");
-
-								var source = treeView.GetItemDataForId<UnityEngine.Object>(id);
-								if(parentId < 0) {
-									var references = scriptGraph.TypeList.references;
-									if(childIndex < 0) {
-										references.Remove(source);
-										references.Add(source);
-									}
-									else {
-										var sourceIndex = references.IndexOf(source);
-										if(sourceIndex < childIndex) {
-											references.Remove(source);
-											references.Insert(childIndex - 1, source);
-										}
-										else if(sourceIndex > childIndex) {
-											references.Remove(source);
-											references.Insert(childIndex, source);
-										}
-									}
-								}
-								else {
-									//TODO: reorder for nested graph
-									//var parent = treeView.GetItemDataForId<UnityEngine.Object>(parentId);
-
-								}
+							var dragController = new ScriptGraphTypeDragAndDropController(treeView, scriptGraph, () => {
 								MarkDirty(PanelSection.Classes);
 								MarkRepaint();
 							});
@@ -1508,15 +1536,18 @@ namespace MaxyGames.UNode.Editors {
 						var types = scriptGraph.TypeList.references;
 						var items = new List<TreeViewItemData<UnityEngine.Object>>(types.Count);
 						foreach(var cls in types) {
-							if(HasSearchFilter && !MatchesSearch(GetUnityObjectDisplayName(cls)))
+							if(cls == null)
 								continue;
-							items.Add(new TreeViewItemData<UnityEngine.Object>(cls.GetHashCode(), cls, null));
+							if(cls is IScriptGraphType scriptType && scriptType.GetParentType() != null)
+								continue;
+							if(TryBuildTypeItem(cls, HasSearchFilter, out var item))
+								items.Add(item);
 						}
 						if(items.Count > 0) {
 							treeView.ShowElement();
 							treeView.SetRootItems(items);
 							treeView.Rebuild();
-							//SetExpands(container, treeView);
+							ExpandTypeItems(treeView, items);
 						}
 						else {
 							treeView.HideElement();
@@ -1850,75 +1881,6 @@ namespace MaxyGames.UNode.Editors {
 			else {
 				localContainer.parent.SetDisplay(false);
 			}
-			//Nested Types
-			//if(editorData.graph && editorData.graph is INestedClassSystem) {
-			//	nestedContainer.parent.SetDisplay(true);
-			//	for(int i = 0; i < nestedContainer.childCount; i++) {
-			//		nestedContainer[i].RemoveFromHierarchy();
-			//		i--;
-			//	}
-			//	var nestedSystem = editorData.graph as INestedClassSystem;
-			//	var nestedTypes = nestedSystem.NestedClass;
-			//	if(showInterfaces && nestedTypes) {
-			//		var types = nestedTypes?.GetComponents<uNodeRoot>();
-			//		if(types.Length > 0) {
-			//			foreach(var root in types) {
-			//				var content = new PanelElement(root.DisplayName, () => {
-			//					uNodeEditor.Open(root);
-			//				}) {
-			//					name = "content",
-			//					onStartDrag = () => {
-			//						DragAndDrop.SetGenericData("uNode", root);
-			//						DragAndDrop.SetGenericData("uNode-Target", root);
-			//					},
-			//				};
-			//				content.ShowIcon(uNodeEditorUtility.GetTypeIcon(root));
-			//				nestedContainer.Add(content);
-			//				contentMap[root] = content;
-			//			}
-			//		}
-			//		if(nestedTypes.enums?.Length > 0) {
-			//			foreach(var data in nestedTypes.enums) {
-			//				var content = new PanelElement(data.name, () => {
-			//					uNodeEditor.Open(nestedTypes);
-			//				}) {
-			//					name = "content",
-			//				};
-			//				content.ShowIcon(uNodeEditorUtility.GetTypeIcon(typeof(TypeIcons.EnumIcon)));
-			//				nestedContainer.Add(content);
-			//				contentMap[data] = content;
-			//			}
-			//		}
-			//		if(nestedTypes.interfaces?.Length > 0) {
-			//			foreach(var data in nestedTypes.interfaces) {
-			//				var content = new PanelElement(data.name, () => {
-			//					uNodeEditor.Open(nestedTypes);
-			//				}) {
-			//					name = "content",
-			//				};
-			//				content.ShowIcon(uNodeEditorUtility.GetTypeIcon(typeof(TypeIcons.InterfaceIcon)));
-			//				nestedContainer.Add(content);
-			//				contentMap[data] = content;
-			//			}
-			//		}
-			//		if(nestedTypes.delegates?.Length > 0) {
-			//			foreach(var data in nestedTypes.delegates) {
-			//				var content = new PanelElement(data.name, () => {
-			//					uNodeEditor.Open(nestedTypes);
-			//				}) {
-			//					name = "content",
-			//				};
-			//				content.ShowIcon(uNodeEditorUtility.GetTypeIcon(typeof(TypeIcons.DelegateIcon)));
-			//				nestedContainer.Add(content);
-			//				contentMap[data] = content;
-			//			}
-			//		}
-			//	} else {
-			//		nestedContainer.parent.SetDisplay(false);
-			//	}
-			//} else {
-			//	nestedContainer.parent.SetDisplay(false);
-			//}
 			//Interfaces
 			//if(editorData.graphData != null && editorData.graphData.interfaces.Length > 0) {
 			//	interfaceContainer.parent.SetDisplay(true);
@@ -2010,22 +1972,6 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		#region Other
-		private void CreateNestedTypesMenu(DropdownMenu menu, IGraphWithNestedTypes nestedSystem) {
-			//var nestedTypes = nestedSystem.NestedClass;
-			//menu.AppendAction("Class", act => {
-
-			//});
-			//menu.AppendAction("Struct", act => {
-
-			//});
-			//menu.AppendAction("Interfaces", act => {
-
-			//});
-			//menu.AppendAction("Enums", act => {
-
-			//});
-		}
-
 		//private void OnNamespaceClicked(Vector2 position, uNodeData data) {
 		//	ActionPopupWindow.ShowWindow(Vector2.zero, data.Namespace,
 		//		delegate (ref object obj) {
@@ -2171,7 +2117,9 @@ namespace MaxyGames.UNode.Editors {
 		}
 
 		public bool CanHaveChilds() {
-			return value is UGroupElement;
+			if(value is UGroupElement)
+				return true;
+			return value is IScriptGraphType scriptType && scriptType.CanHaveNestedTypes();
 		}
 
 		public bool CanDrag() {

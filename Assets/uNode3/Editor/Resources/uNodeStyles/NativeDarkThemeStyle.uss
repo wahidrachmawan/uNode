@@ -1,0 +1,9 @@
+/* Grid background custom properties (read by GridBackground via CustomStyleProperty). */
+.graphView > GridBackground {
+    --spacing: 20;
+    --thick-lines: 10;
+    --line-color: rgba(255, 255, 255, 0.035);
+    --thick-line-color: rgba(255, 255, 255, 0.06);
+    --dot-color: rgba(255, 255, 255, 0.09);
+    --dot-size: 2;
+}

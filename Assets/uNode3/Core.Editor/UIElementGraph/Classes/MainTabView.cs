@@ -292,7 +292,7 @@ namespace MaxyGames.UNode.Editors {
 			entries.Add(new GraphEntry() {
 				asset = asset,
 				graph = graph,
-				graphName = graph.GetGraphName(),
+				graphName = graph is IScriptGraphType scriptType ? scriptType.GetDisplayTypeName() : graph.GetGraphName(),
 				namespaceName = namespaceName,
 				comment = comment,
 				icon = uNodeEditorUtility.GetTypeIcon(asset),
@@ -634,7 +634,7 @@ namespace MaxyGames.UNode.Editors {
 				};
 				icon.AddToClassList("main-tab-row-icon");
 
-				var nameLabel = new Label(graph.GetGraphName()) {
+				var nameLabel = new Label(graph is IScriptGraphType scriptType ? scriptType.GetDisplayTypeName() : graph.GetGraphName()) {
 					pickingMode = PickingMode.Ignore
 				};
 				nameLabel.AddToClassList("main-tab-row-name");

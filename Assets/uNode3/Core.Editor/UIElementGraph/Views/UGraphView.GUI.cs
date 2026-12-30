@@ -106,9 +106,9 @@ namespace MaxyGames.UNode.Editors {
 					gridBackground = null;
 				}
 				var grid = new GridBackground();
+				grid.AddToClassList(uNodePreference.GetPreference().gridStyle == uNodePreference.GridStyle.Lines ? "grid-lines" : "grid-dots");
 				Insert(0, grid);
 				grid.StretchToParentSize();
-				grid.style.left = 1;
 				gridBackground = grid;
 			} else if(gridBackground != null) {
 				gridBackground.RemoveFromHierarchy();
@@ -255,7 +255,8 @@ namespace MaxyGames.UNode.Editors {
 			foreach(var node in nodes) {
 				if(node == null)
 					continue;
-				if(nodeViewsPerNode.TryGetValue(node, out var view)) {
+				var view = GetNodeView(node);
+				if(view != null) {
 					views.Add(view);
 				}
 			}
@@ -912,20 +913,59 @@ namespace MaxyGames.UNode.Editors {
 					view.AddToClassList(UNodeView.ussClassSearchDimmedNode);
 				}
 			}
+			miniMap?.SetDirty();
 		}
 
 		public void HighlightNodes(IEnumerable<NodeObject> nodes, float duration = 1) {
 			if(nodes == null)
 				return;
-			if(requiredReload) {
-				executeAfterReload += () => {
-					Frame(nodes);
-					HighlightNodes(GetNodeViews(nodes), duration);
-				};
+			var nodeList = nodes.Where(node => node != null).ToArray();
+			if(nodeList.Length == 0)
+				return;
+			if(requiredReload || isReloadInProgress) {
+				executeAfterReload += () => ApplyHighlightNodes(nodeList, duration);
 			} else {
-				Frame(nodes);
-				HighlightNodes(GetNodeViews(nodes), duration);
+				ApplyHighlightNodes(nodeList, duration);
 			}
+		}
+
+		private void ApplyHighlightNodes(NodeObject[] nodes, float duration) {
+			var views = GetNodeViews(nodes);
+			if(views.Count == 0)
+				return;
+			CenterNodesInViewport(nodes);
+			HighlightNodes(views, duration);
+			var anchor = views.FirstOrDefault(view => view != null);
+			if(anchor != null) {
+				anchor.schedule.Execute(() => {
+					if(anchor == null || requiredReload || isReloadInProgress)
+						return;
+					var current = GetNodeViews(nodes);
+					if(current.Count == 0)
+						return;
+					CenterNodesInViewport(nodes);
+					HighlightNodes(current, duration);
+				});
+			}
+		}
+
+		private void CenterNodesInViewport(NodeObject[] nodes) {
+			if(nodes == null || nodes.Length == 0 || graphData == null || layout.width <= 0 || layout.height <= 0)
+				return;
+			Rect rect = nodes[0].position;
+			for(int i = 1; i < nodes.Length; i++) {
+				if(nodes[i] != null) {
+					rect = RectUtils.Encompass(rect, nodes[i].position);
+				}
+			}
+			float zoom = graphEditor != null ? graphEditor.zoomScale : 1f;
+			if(zoom <= 0.001f)
+				zoom = 1f;
+			var position = new Vector2(
+				rect.center.x - (layout.width / zoom) * 0.5f,
+				rect.center.y - (layout.height / zoom) * 0.5f);
+			graphData.position = position;
+			UpdatePosition(position, zoom);
 		}
 
 		protected void HighlightNodes(IList<UNodeView> nodeViews, float duration = 0) {
@@ -1031,7 +1071,8 @@ namespace MaxyGames.UNode.Editors {
 			foreach(var node in nodes) {
 				if(node == null)
 					continue;
-				if(nodeViewsPerNode.TryGetValue(node, out var view)) {
+				var view = GetNodeView(node);
+				if(view != null) {
 					nodeViews.Add(view);
 				}
 			}

@@ -319,14 +319,17 @@ namespace MaxyGames.UNode.Editors {
 		#endregion
 
 		#region Functions
+		private static void SetupFunctionFromMethod(Function function, MethodInfo method) {
+			var genericTypes = GraphEditorUtility.CopyGenericParametersFromMethod(function, method);
+			GraphEditorUtility.SubstituteMethodSignature(function, method, genericTypes);
+		}
+
 		protected void CreateOverrideMembers(IGraph graph) {
 			foreach(var member in graphOverrideMembers) {
 				if(member is MethodInfo method) {
 					var func = CreateObject<Function>(method.Name, graph.GraphData.functionContainer, (val) => {
 						val.name = method.Name;
-						val.returnType = method.ReturnType;
-						val.parameters = method.GetParameters().Select(p => new ParameterData(p.Name, p.ParameterType) { defaultValue = p.DefaultValue }).ToList();
-						val.genericParameters = method.GetGenericArguments().Select(p => new GenericParameterData(p.Name)).ToArray();
+						SetupFunctionFromMethod(val, method);
 					});
 				} else if(member is PropertyInfo property) {
 					var prop = CreateObject<Property>(property.Name, graph.GraphData.propertyContainer, (val) => {
@@ -337,9 +340,7 @@ namespace MaxyGames.UNode.Editors {
 					var setMethod = property.GetSetMethod(true);
 					if(getMethod != null) {
 						var func = CreateObject<Function>("Getter", prop, (val) => {
-							val.returnType = getMethod.ReturnType;
-							val.parameters = getMethod.GetParameters().Select(p => new ParameterData(p.Name, p.ParameterType) { defaultValue = p.DefaultValue }).ToList();
-							val.genericParameters = getMethod.GetGenericArguments().Select(p => new GenericParameterData(p.Name)).ToArray();
+							SetupFunctionFromMethod(val, getMethod);
 						});
 						func.Entry.EnsureRegistered();
 						CreateNode<Nodes.NodeReturn>("Return", func, returnNode => {
@@ -351,9 +352,7 @@ namespace MaxyGames.UNode.Editors {
 					}
 					if(setMethod != null) {
 						var func = CreateObject<Function>("Setter", prop, (val) => {
-							val.returnType = setMethod.ReturnType;
-							val.parameters = setMethod.GetParameters().Select(p => new ParameterData(p.Name, p.ParameterType) { defaultValue = p.DefaultValue }).ToList();
-							val.genericParameters = setMethod.GetGenericArguments().Select(p => new GenericParameterData(p.Name)).ToArray();
+							SetupFunctionFromMethod(val, setMethod);
 						});
 						prop.setRoot = func;
 					}
@@ -581,7 +580,13 @@ namespace MaxyGames.UNode.Editors {
 
 		#region GUI Functions
 		protected void DrawNamespaces(string label = "Namespace") {
-			graphNamespaces = EditorGUILayout.TextField(label, graphNamespaces);
+			using(new EditorGUILayout.HorizontalScope()) {
+				graphNamespaces = EditorGUILayout.TextField(label, graphNamespaces);
+				Rect acRect = GUILayoutUtility.GetRect(24, EditorGUIUtility.singleLineHeight, GUILayout.ExpandWidth(false));
+				AutoCompleteIntegration.AutoCompleteButton(acRect, graphNamespaces, result => {
+					graphNamespaces = result;
+				}, AutoCompleteIntegration.ForNamespace());
+			}
 		}
 
 		protected void DrawUsingNamespaces(string label = "Using Namespaces") {

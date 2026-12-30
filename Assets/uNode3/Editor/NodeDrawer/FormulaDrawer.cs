@@ -24,7 +24,29 @@ namespace MaxyGames.UNode.Editors.Drawer {
 				uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
 			}
 
-			EditorGUILayout.LabelField("Formula:");
+			var graphContainer = node.nodeObject.graphContainer;
+			var inputSymbols = AutoCompleteIntegration.CreateInputSymbols(
+				node.inputs.Select(i => (name: i.name, type: i.type != null ? i.type.type : (Type)null)),
+				typeof(object));
+			var completionSetting = AutoCompleteIntegration.ForExpression(
+				graphContainer != null ? node.nodeObject : null,
+				graphContainer != null ? graphContainer.GetUsingNamespaces() : null,
+				inputSymbols,
+				allowStatements: node.kind == Nodes.FormulaNode.FormulaKind.Complex);
+			EditorGUILayout.BeginHorizontal();
+			EditorGUILayout.LabelField("Formula:", GUILayout.Width(EditorGUIUtility.labelWidth));
+			GUILayout.FlexibleSpace();
+			var autoCompleteRect = GUILayoutUtility.GetRect(new GUIContent("Auto Complete..."), EditorStyles.miniButton, GUILayout.Width(120));
+			AutoCompleteIntegration.AutoCompleteButton(autoCompleteRect, new GUIContent("Auto Complete...", "Edit the formula with C# auto completion"), node.formula, (newFormula) => {
+				if(node == null || !node.IsValid || newFormula == node.formula) {
+					return;
+				}
+				option.RegisterUndo();
+				node.rawAssembly = new byte[0];
+				node.formula = newFormula;
+				uNodeGUIUtility.GUIChanged(node, UIChangeType.Average);
+			}, completionSetting, node.kind == Nodes.FormulaNode.FormulaKind.Complex);
+			EditorGUILayout.EndHorizontal();
 			string formulaCode = EditorGUILayout.TextArea(node.formula);
 			if(formulaCode != node.formula) {
 				node.rawAssembly = new byte[0];

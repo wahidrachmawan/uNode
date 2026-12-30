@@ -29,10 +29,11 @@ namespace MaxyGames.UNode.Editors.Drawer {
 						}
 					}
 				}
+				object targetObject = uNodeGUIUtility.GetSafeTargetObject(settings?.parentValue) ?? uNodeGUIUtility.GetSafeTargetObject(settings?.unityObject);
 				uNodeGUIUtility.EditType(position, fieldValue, label, (type) => {
 					fieldValue = new SerializedType(type);
 					onChanged?.Invoke(fieldValue);
-				}, filter, settings.unityObject);
+				}, filter, targetObject);
 			}
 			if(EditorGUI.EndChangeCheck()) {
 				onChanged?.Invoke(fieldValue);

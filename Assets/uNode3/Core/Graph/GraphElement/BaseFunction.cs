@@ -45,6 +45,9 @@ namespace MaxyGames.UNode {
 		public abstract Type ReturnType();
 
 		public override void RegisterEntry(BaseEntryNode node) {
+			if(this is Function function) {
+				function.EnsureGenericParameterOwners();
+			}
 			for(int i = 0; i < parameters.Count; i++) {
 				var param = parameters[i];
 				var port = Node.Utilities.ValueOutput(node, param.id, () => param.Type, PortAccessibility.ReadWrite).SetName(param.name);

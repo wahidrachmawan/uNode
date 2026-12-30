@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Jump", "Return", hasFlowInput = true)]
+	[Description("Exit the current function and return the value connected to this node.")]
 	public class NodeReturn : Node {
 		public FlowInput enter { get; set; }
 		public ValueInput value { get; set; }

@@ -137,6 +137,48 @@ namespace MaxyGames.UNode.Editors.Analyzer {
 				var functions = graph.GetFunctions();
 				foreach(var function in functions) {
 					try {
+						if(function.genericParameters != null && function.genericParameters.Length > 0) {
+							var genericNames = new HashSet<string>();
+							foreach(var gp in function.genericParameters) {
+								if(gp == null)
+									continue;
+								if(string.IsNullOrWhiteSpace(gp.name) || uNodeUtility.AutoCorrectName(gp.name) != gp.name) {
+									analyzer.RegisterError(function, $"Generic parameter name '{gp.name}' is not a valid C# identifier.");
+								}
+								else if(!genericNames.Add(gp.name)) {
+									analyzer.RegisterError(function, $"Duplicate generic parameter name: '{gp.name}'.");
+								}
+								if(gp.classConstraint && gp.structConstraint) {
+									analyzer.RegisterError(function, $"Generic parameter '{gp.name}' cannot have both class and struct constraints.");
+								}
+								if(gp.structConstraint && gp.newConstraint) {
+									analyzer.RegisterError(function, $"Generic parameter '{gp.name}' cannot have both struct and new() constraints.");
+								}
+								if(gp.typeConstraint != null && gp.typeConstraint.isAssigned) {
+									var constraint = gp.typeConstraint.type;
+									if(constraint != null && constraint != typeof(object)) {
+										if(constraint.IsGenericParameter || constraint.ContainsGenericParameters) {
+											analyzer.RegisterError(function, $"Generic parameter '{gp.name}' constraint cannot reference a generic parameter: '{constraint.PrettyName()}'.");
+										}
+										else if(gp.structConstraint && !constraint.IsInterface) {
+											analyzer.RegisterError(function, $"Generic parameter '{gp.name}' with struct constraint cannot have base type constraint '{constraint.PrettyName()}'.");
+										}
+										else if(constraint.IsSealed) {
+											analyzer.RegisterError(function, $"Generic parameter '{gp.name}' cannot use sealed type '{constraint.PrettyName()}' as constraint.");
+										}
+										else if(constraint.IsValueType && !gp.structConstraint) {
+											analyzer.RegisterError(function, $"Generic parameter '{gp.name}' cannot use value type '{constraint.PrettyName()}' as constraint.");
+										}
+									}
+								}
+							}
+							if(function.parent is Property) {
+								analyzer.RegisterError(function, "Property accessor functions cannot be generic.");
+							}
+							if(GraphEditorUtility.IsUnityMessageFunction(function)) {
+								analyzer.RegisterError(function, $"Unity message function '{function.name}' cannot be generic.");
+							}
+						}
 						var returnType = function.ReturnType();
 						if(returnType != typeof(void)) {
 							bool isCoroutine = returnType.IsCastableTo(typeof(IEnumerable)) || returnType.IsCastableTo(typeof(IEnumerator));
@@ -186,7 +228,7 @@ namespace MaxyGames.UNode.Editors.Analyzer {
 							}
 						}
 						else {
-							var baseMember = inheritType.GetMethod(function.name, MemberData.flags, null, function.ParameterTypes, null);
+							var baseMember = ReflectionUtils.FindBaseMethod(inheritType, function);
 							if(function.modifier.Override) {
 								if(baseMember == null) {
 									analyzer.RegisterError(function, $@"Function: {function.name} has no suitable function found to override.");
@@ -275,27 +317,50 @@ namespace MaxyGames.UNode.Editors.Analyzer {
 							if(member.Name.StartsWith("get_", StringComparison.Ordinal) || member.Name.StartsWith("set_", StringComparison.Ordinal)) {
 								continue;
 							}
-							if(member.IsAbstract && !graph.GetFunction(
-								member.Name,
-								member.GetGenericArguments().Length,
-								member.GetParameters().Select(item => item.ParameterType).ToArray())) {
-								analyzer.RegisterError(graphData,
-									$@"The graph does not implement interface method: '{type.PrettyName()}' type: '{EditorReflectionUtility.GetPrettyMethodName(member)}'",
-									() => {
-										uNodeEditorUtility.RegisterUndo(graph);
-										var container = graph.GraphData.functionContainer;
-										var groupName = type.PrettyName();
-										NodeEditorUtility.AddNewFunction(container, member.Name, member.ReturnType,
-											member.GetParameters().Select(item => new ParameterData(item)).ToArray(),
-											member.GetGenericArguments().Select(item => item.Name).ToArray(), func => {
-												var group = container.GetObjectInChildren<UGroupElement>(e => e.name == groupName, findInsideGroup: true);
-												if(group == null) {
-													NodeEditorUtility.AddNewObject<UGroupElement>(groupName, container, g => group = g);
-												}
-												func.SetParent(group);
+							if(member.IsAbstract) {
+								var genericArguments = member.GetGenericArguments();
+								var function = graph.GetFunction(
+									member.Name,
+									genericArguments.Length,
+									member.GetParameters().Select(item => item.ParameterType).ToArray());
+								if(function == null) {
+									string unsupportedConstraint = null;
+									for(int g = 0; g < genericArguments.Length; g++) {
+										var message = GenericParameterData.GetUnsupportedConstraintMessage(genericArguments[g]);
+										if(message != null) {
+											unsupportedConstraint = $"Generic parameter '{genericArguments[g].Name}': {message}.";
+											break;
+										}
+									}
+									if(unsupportedConstraint != null) {
+										analyzer.RegisterError(graphData,
+											$@"The graph does not implement interface method: '{type.PrettyName()}' type: '{EditorReflectionUtility.GetPrettyMethodName(member)}' ({unsupportedConstraint})");
+									}
+									else {
+										analyzer.RegisterError(graphData,
+											$@"The graph does not implement interface method: '{type.PrettyName()}' type: '{EditorReflectionUtility.GetPrettyMethodName(member)}'",
+											() => {
+												uNodeEditorUtility.RegisterUndo(graph);
+												var container = graph.GraphData.functionContainer;
+												var groupName = type.PrettyName();
+												NodeEditorUtility.AddNewFunction(container, member.Name, member.ReturnType,
+													member.GetParameters().Select(item => new ParameterData(item)).ToArray(),
+													genericArguments.Select(item => item.Name).ToArray(), func => {
+														var genericTypes = GraphEditorUtility.CopyGenericParametersFromMethod(func, member);
+														GraphEditorUtility.SubstituteMethodSignature(func, member, genericTypes);
+														var group = container.GetObjectInChildren<UGroupElement>(e => e.name == groupName, findInsideGroup: true);
+														if(group == null) {
+															NodeEditorUtility.AddNewObject<UGroupElement>(groupName, container, g => group = g);
+														}
+														func.SetParent(group);
+													});
+												uNodeGUIUtility.GUIChanged(graph, UIChangeType.Important);
 											});
-										uNodeGUIUtility.GUIChanged(graph, UIChangeType.Important);
-									});
+									}
+								}
+								else if(genericArguments.Length > 0) {
+									ValidateInterfaceGenericConstraints(analyzer, type, member, function);
+								}
 							}
 						}
 						var properties = type.GetProperties();
@@ -395,6 +460,47 @@ namespace MaxyGames.UNode.Editors.Analyzer {
 		//	}
 		//	return false;
 		//}
+
+		private static void ValidateInterfaceGenericConstraints(ErrorAnalyzer analyzer, Type interfaceType, MethodInfo member, Function function) {
+			var genericArguments = member.GetGenericArguments();
+			if(function.genericParameters == null || function.genericParameters.Length != genericArguments.Length) {
+				return;
+			}
+			bool reportedUnsupported = false;
+			for(int i = 0; i < genericArguments.Length; i++) {
+				var source = genericArguments[i];
+				var target = function.genericParameters[i];
+				if(target == null) {
+					continue;
+				}
+				var attributes = source.GenericParameterAttributes;
+				bool sourceStruct = (attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0;
+				bool sourceClass = !sourceStruct && (attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0;
+				bool sourceNew = !sourceStruct && (attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0;
+				bool targetStruct = target.structConstraint;
+				bool targetClass = !targetStruct && target.classConstraint;
+				bool targetNew = !targetStruct && target.newConstraint;
+				if(sourceStruct != targetStruct || sourceClass != targetClass || sourceNew != targetNew) {
+					analyzer.RegisterError(function, $"Generic parameter '{target.name}' constraints do not match interface method '{interfaceType.PrettyName()}.{member.Name}'.");
+					continue;
+				}
+				Type sourceTypeConstraint = GenericParameterData.GetSingleTypeConstraint(source, out bool unsupported);
+				if(unsupported) {
+					if(!reportedUnsupported) {
+						analyzer.RegisterError(function, $"Interface method '{interfaceType.PrettyName()}.{member.Name}' has generic constraints that are not supported.");
+						reportedUnsupported = true;
+					}
+					continue;
+				}
+				Type targetTypeConstraint = target.typeConstraint?.type;
+				if(targetTypeConstraint == typeof(object)) {
+					targetTypeConstraint = null;
+				}
+				if(!ReflectionUtils.IsTypeEqual(sourceTypeConstraint, targetTypeConstraint)) {
+					analyzer.RegisterError(function, $"Generic parameter '{target.name}' type constraint does not match interface method '{interfaceType.PrettyName()}.{member.Name}'.");
+				}
+			}
+		}
 
 		public override void CheckNodeErrors(ErrorAnalyzer analizer, Node node) {
 			node.CheckError(analizer);

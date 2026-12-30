@@ -180,7 +180,7 @@ namespace MaxyGames.UNode {
 				var modifier = graph as IClassModifier;
 				if(modifier == null || modifier.GetModifier()?.Partial == false)
 					return null;
-				var fullName = graph.GetFullGraphName();
+				var fullName = graph.GetReflectionTypeName();
 				if(string.IsNullOrEmpty(fullName))
 					return null;
 				if(s_CLRTypeCache.TryGetValue(fullName, out var cached)) {

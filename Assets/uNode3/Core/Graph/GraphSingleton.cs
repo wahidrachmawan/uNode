@@ -13,7 +13,7 @@ namespace MaxyGames.UNode {
 		isScriptGraph = false,
 		inherithFrom =typeof(RuntimeBehaviour),
 		generationKind = GenerationKind.Performance)]
-	public class GraphSingleton : GraphAsset, IClassGraph, IStateGraph, ISingletonGraph, IGraphWithVariables, IGraphWithProperties, IGraphWithFunctions, IGraphWithEventGraph, IIndependentGraph, IClassIdentifier, IReflectionType, IReflectionGraph {
+	public class GraphSingleton : GraphAsset, IClassGraph, IStateGraph, ISingletonGraph, IGraphWithVariables, IGraphWithProperties, IGraphWithFunctions, IGraphWithEventGraph, IIndependentGraph, IClassIdentifier, IReflectionType, IReflectionGraph, IRuntimeGenericFunction {
 		public string @namespace;
 		public List<string> usingNamespaces = new List<string>() { "UnityEngine", "System.Collections", "System.Collections.Generic" };
 
@@ -180,6 +180,11 @@ False: The graph will be destroyed on Loading a scene, this usefull for Scene Ma
 		public object InvokeFunction(string name, Type[] parameters, object[] values) {
 			EnsureInitialized();
 			return m_instance.InvokeFunction(name, parameters, values);
+		}
+
+		public object InvokeFunction(string name, Type[] genericArguments, Type[] parameters, object[] values) {
+			EnsureInitialized();
+			return m_instance.InvokeFunction(name, genericArguments, parameters, values);
 		}
 
 		public void SetProperty(string name, object value, char @operator) {

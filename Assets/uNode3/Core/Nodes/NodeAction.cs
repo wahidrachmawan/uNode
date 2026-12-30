@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Flow", "Action", order = -1, icon = typeof(TypeIcons.ActionIcon), hasFlowInput = true, hasFlowOutput = true)]
+	[Description("Run a stack of flow nodes as a single action.")]
 	public class NodeAction : FlowNode, IStackedNode {
 		public bool hideTitle = true;
 		[HideInInspector]

@@ -35,6 +35,16 @@
     background-color: #797979;
 }
 
+/* Graph background grid custom properties. */
+.graphView > GridBackground {
+    --spacing: 20;
+    --thick-lines: 10;
+    --line-color: rgba(0, 0, 0, 0.04);
+    --thick-line-color: rgba(0, 0, 0, 0.07);
+    --dot-color: rgba(0, 0, 0, 0.12);
+    --dot-size: 2;
+}
+
 /*Controls*/
 #title > #title-label,
 PortView.port > #type,

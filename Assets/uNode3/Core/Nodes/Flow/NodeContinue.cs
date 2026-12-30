@@ -7,6 +7,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Jump", "Continue", hasFlowInput = true)]
+	[Description("Skip the rest of the current loop iteration and continue with the next one.")]
 	public class NodeContinue : Node {
 		public FlowInput enter { get; set; }
 

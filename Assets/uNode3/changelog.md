@@ -4,8 +4,11 @@
 - Added new graph debugger window
 - Added ability to search in graph panel
 - Added ability to export graph to template
-- Added ability to create new grpah from template
-- Added ability to open multiple graph editor
+- Added ability to create new graph from template
+- Added support for having multiple graph editor instances
+- Added support for having nested graph in C# Graphs
+- Improved C# Parser
+- Improved Code Generation
 - Improved Editor
 - Improved Graph Loading performance, now loading large graphs much more faster
 - Fixed some bugs

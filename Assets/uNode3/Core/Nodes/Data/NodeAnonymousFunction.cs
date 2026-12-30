@@ -4,6 +4,7 @@ using System.Collections.Generic;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Data", "Anonymous Function", typeof(System.Delegate))]
+	[Description("Create an anonymous function from a flow body with typed parameters.")]
 	public class NodeAnonymousFunction : ValueNode {
 		public FlowOutput body;
 		[Filter(OnlyGetType = true, VoidType = true)]

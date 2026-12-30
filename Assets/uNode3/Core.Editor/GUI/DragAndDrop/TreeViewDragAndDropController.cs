@@ -178,6 +178,78 @@ namespace MaxyGames.UNode.Editors.UI {
 		}
 	}
 
+	internal class ScriptGraphTypeDragAndDropController : BaseReorderableDragAndDropController {
+		protected readonly BaseTreeView m_TreeView;
+		protected readonly IScriptGraph m_ScriptGraph;
+		protected readonly Action m_OnChanged;
+
+		public ScriptGraphTypeDragAndDropController(BaseTreeView view, IScriptGraph scriptGraph, Action onChanged = null) : base(view) {
+			m_TreeView = view;
+			m_ScriptGraph = scriptGraph;
+			m_OnChanged = onChanged;
+			enableReordering = true;
+		}
+
+		public override DragVisualMode HandleDragAndDrop(IListDragAndDropArgs args) {
+			if(!enableReordering)
+				return DragVisualMode.Rejected;
+			return args.dragAndDropData.userData == m_TreeView ? DragVisualMode.Move : DragVisualMode.Rejected;
+		}
+
+		public override void OnDrop(IListDragAndDropArgs args) {
+			if(m_ScriptGraph == null)
+				return;
+			var insertAtId = m_TreeView.GetIdForIndex(args.insertAtIndex);
+			var insertAtParentId = m_TreeView.GetParentIdForIndex(args.insertAtIndex);
+			var insertAtChildIndex = m_TreeView.viewController.GetChildIndexForId(insertAtId);
+			bool overItem = args.dragAndDropPosition == DragAndDropPosition.OverItem;
+			for(int i = m_SelectedIndices.Count - 1; i >= 0; --i) {
+				int index = m_SelectedIndices[i];
+				int id = m_TreeView.GetIdForIndex(index);
+				var sourceObj = m_TreeView.GetItemDataForId<Object>(id);
+				if(sourceObj is not IScriptGraphType)
+					continue;
+				IScriptGraphType newParent = null;
+				Object beforeSiblingObj = null;
+				if(overItem) {
+					newParent = args.target as IScriptGraphType;
+					if(newParent == null) {
+						newParent = m_TreeView.GetItemDataForId<Object>(insertAtId) as IScriptGraphType;
+					}
+				}
+				else if(insertAtId == -1 && insertAtParentId == -1 && insertAtChildIndex == -1) {
+					newParent = null;
+				}
+				else {
+					if(insertAtParentId >= 0) {
+						newParent = m_TreeView.GetItemDataForId<Object>(insertAtParentId) as IScriptGraphType;
+					}
+					if(insertAtChildIndex >= 0) {
+						List<Object> siblings;
+						if(newParent != null) {
+							siblings = newParent.GetNestedTypes().OfType<Object>().ToList();
+						}
+						else {
+							siblings = m_ScriptGraph.TypeList.GetTypes().Where(t => t.GetParentType() == null).OfType<Object>().ToList();
+						}
+						int sourceIndex = siblings.IndexOf(sourceObj);
+						if(sourceIndex >= 0)
+							siblings.RemoveAt(sourceIndex);
+						int targetIndex = insertAtChildIndex;
+						if(sourceIndex >= 0 && sourceIndex < insertAtChildIndex)
+							targetIndex--;
+						if(targetIndex >= 0 && targetIndex < siblings.Count)
+							beforeSiblingObj = siblings[targetIndex];
+					}
+				}
+				ScriptGraphEditorUtility.MoveScriptType(m_ScriptGraph, sourceObj, newParent as Object, beforeSiblingObj);
+			}
+			m_TreeView.viewController.RebuildTree();
+			m_TreeView.RefreshItems();
+			m_OnChanged?.Invoke();
+		}
+	}
+
 	internal class TreeViewUGraphElementDragAndDropController : BaseReorderableDragAndDropController {
 		protected readonly BaseTreeView m_TreeView;
 		protected readonly UGraphElementRef m_RootElement;

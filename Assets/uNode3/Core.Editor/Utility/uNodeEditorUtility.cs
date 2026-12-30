@@ -599,9 +599,7 @@ namespace MaxyGames.UNode.Editors {
 		/// <param name="classSystem"></param>
 		/// <returns></returns>
 		public static Type GetGeneratedScript(IGraph graph) {
-			if(graph == null)
-				return null;
-			return GetFullScriptName(graph).ToType(false);
+			return graph.GetReflectionTypeName().ToType(false);
 		}
 
 		/// <summary>

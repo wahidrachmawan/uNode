@@ -222,13 +222,6 @@ ToolbarButton, ToolbarMenu, #status-zoom {
 	display: none;
 }
 
-.graphView > GridBackground {
-    --spacing: 10;
-    --line-color: rgba(26, 26, 26, 0.84);
-    --thick-lines: 10;
-    --thick-line-color: rgba(10, 10, 10, 0.84);
-}
-
 Toogle,
 TextField {
 	margin-top: 2px;

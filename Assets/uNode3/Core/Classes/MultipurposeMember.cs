@@ -166,8 +166,10 @@ namespace MaxyGames.UNode {
 							new MInfo()
 						};
 						target.HasRefOrOut = false;
+						var genericArguments = MemberDataUtility.GetGenericArgumentTypes(target.startItem);
 						for(int i = 0; i < reference.parameters.Count; i++) {
 							var p = reference.parameters[i];
+							Type paramType = MemberDataUtility.SubstituteType(p.Type, genericArguments);
 							var pdata = new MParamInfo() {
 								info = null,
 								refKind = p.refKind,
@@ -175,14 +177,14 @@ namespace MaxyGames.UNode {
 							if(preferOutputForParameters && pdata.IsOut) {
 								pdata.output = Node.Utilities.ValueOutput(
 									node,
-									pathID + "-" + i + "-" + 0, p.Type,
+									pathID + "-" + i + "-" + 0, paramType,
 									PortAccessibility.ReadWrite).SetName(p.name);
 								target.HasRefOrOut = true;
 							}
 							else {
-								pdata.input = Node.Utilities.ValueInput(node, pathID + "-" + i + "-" + 0, p.Type, out var isNew).SetName(p.name);
+								pdata.input = Node.Utilities.ValueInput(node, pathID + "-" + i + "-" + 0, paramType, out var isNew).SetName(p.name);
 								if(pdata.refKind == RefKind.Out) {
-									pdata.input.filter = new FilterAttribute(p.Type) {
+									pdata.input.filter = new FilterAttribute(paramType) {
 										SetMember = true,
 									};
 									target.HasRefOrOut = true;
@@ -198,7 +200,7 @@ namespace MaxyGames.UNode {
 										pdata.input.AssignToDefault(MemberData.None);
 									}
 									else {
-										pdata.input.AssignToDefault(MemberData.CreateValueFromType(p.Type));
+										pdata.input.AssignToDefault(MemberData.CreateValueFromType(paramType));
 									}
 								}
 							}
@@ -335,6 +337,23 @@ namespace MaxyGames.UNode {
 				analizer.CheckPort(instance);
 			}
 			analizer.CheckValue(target, "", element);
+			if(target != null && target.targetType == MemberData.TargetType.uNodeFunction && target.startItem != null) {
+				var function = target.startItem.GetReferenceValue() as Function;
+				if(function != null && function.genericParameters != null && function.genericParameters.Length > 0) {
+					var genericArgs = target.startItem.genericArguments;
+					if(genericArgs == null || genericArgs.Length != function.genericParameters.Length) {
+						analizer.RegisterError(element, $"Function '{function.name}' requires {function.genericParameters.Length} generic argument(s).");
+					}
+					else {
+						for(int i = 0; i < genericArgs.Length; i++) {
+							var type = MemberDataUtility.GetGenericArgumentType(genericArgs[i]);
+							if(type != null && !function.genericParameters[i].IsValidTypeArgument(type)) {
+								analizer.RegisterError(element, $"Type argument '{type.PrettyName()}' does not satisfy constraints of generic parameter '{function.genericParameters[i].name}'.");
+							}
+						}
+					}
+				}
+			}
 			if(parameters != null) {
 				foreach(var p in parameters) {
 					if(p.input != null) {

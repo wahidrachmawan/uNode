@@ -445,7 +445,7 @@ namespace MaxyGames {
 						if(m.name == methodName && m.parameters != null && m.parameters.Count == parametersType.Count) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
-								if(m.parameters[i].type != parametersType[i]) {
+								if(!ReflectionUtils.IsTypeEqual(m.parameters[i].type, parametersType[i])) {
 									correct = false;
 									break;
 								}
@@ -490,17 +490,17 @@ namespace MaxyGames {
 					throw new System.Exception("Method name or return type can't null");
 				if(parametersType == null || parametersType.Count == 0) {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType)) {
 							return m;
 						}
 					}
 				}
 				else {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType && m.parameters != null && m.parameters.Count == parametersType.Count) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) && m.parameters != null && m.parameters.Count == parametersType.Count) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
-								if(m.parameters[i].type != parametersType[i]) {
+								if(!ReflectionUtils.IsTypeEqual(m.parameters[i].type, parametersType[i])) {
 									correct = false;
 									break;
 								}
@@ -521,17 +521,17 @@ namespace MaxyGames {
 					throw new System.Exception("Method name or return type can't null");
 				if(parametersType == null || parametersType.Length == 0) {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType)) {
 							return m;
 						}
 					}
 				}
 				else {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType && m.parameters != null && m.parameters.Count == parametersType.Length) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) && m.parameters != null && m.parameters.Count == parametersType.Length) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
-								if(m.parameters[i].type != parametersType[i].type) {
+								if(!ReflectionUtils.IsTypeEqual(m.parameters[i].type, parametersType[i].type)) {
 									correct = false;
 									break;
 								}
@@ -552,7 +552,7 @@ namespace MaxyGames {
 					throw new System.Exception("Method name or return type can't null");
 				if(parametersType == null || parametersType.Length == 0) {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType &&
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) &&
 							(m.genericParameters == null || genericParameters == null || m.genericParameters.Count == genericParameters.Length)) {
 							return m;
 						}
@@ -560,12 +560,12 @@ namespace MaxyGames {
 				}
 				else {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType &&
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) &&
 							m.parameters != null && m.parameters.Count == parametersType.Length &&
 							(m.genericParameters == null || genericParameters == null || m.genericParameters.Count == genericParameters.Length)) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
-								if(m.parameters[i].type != parametersType[i].type) {
+								if(!ReflectionUtils.IsTypeEqual(m.parameters[i].type, parametersType[i].type)) {
 									correct = false;
 									break;
 								}
@@ -598,7 +598,7 @@ namespace MaxyGames {
 			public void InsertMethodCode(string methodName, Type returnType, string code, params Type[] parametersType) {
 				if(parametersType == null || parametersType.Length == 0) {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType)) {
 							m.code += code;
 							return;
 						}
@@ -606,10 +606,10 @@ namespace MaxyGames {
 				}
 				else {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType && m.parameters != null && m.parameters.Count == parametersType.Length) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) && m.parameters != null && m.parameters.Count == parametersType.Length) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
-								if(m.parameters[i].type != parametersType[i]) {
+								if(!ReflectionUtils.IsTypeEqual(m.parameters[i].type, parametersType[i])) {
 									correct = false;
 									break;
 								}
@@ -628,7 +628,7 @@ namespace MaxyGames {
 			public void InsertMethodCode(string methodName, Type returnType, string code, params MPData[] parameters) {
 				if(parameters == null || parameters.Length == 0) {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType)) {
 							m.code += code;
 							return;
 						}
@@ -636,7 +636,7 @@ namespace MaxyGames {
 				}
 				else {
 					foreach(MData m in methodData) {
-						if(m.name == methodName && m.type == returnType && m.parameters != null && m.parameters.Count == parameters.Length) {
+						if(m.name == methodName && ReflectionUtils.IsTypeEqual(m.type, returnType) && m.parameters != null && m.parameters.Count == parameters.Length) {
 							bool correct = true;
 							for(int i = 0; i < m.parameters.Count; i++) {
 								if(m.parameters[i].type != parameters[i].type) {
@@ -1047,7 +1047,7 @@ namespace MaxyGames {
 				if(inheritFrom != null) {
 					builder.Append(" : ");
 					if(generatePureScript == false && inheritFrom is RuntimeType) {
-						builder.Append(inheritFrom.FullName);
+						builder.Append(inheritFrom.FullName.Replace('+', '.'));
 					}
 					else {
 						builder.Append(Type(inheritFrom));
@@ -1344,7 +1344,7 @@ namespace MaxyGames {
 					}
 				}
 				if(target is IGenericParameterSystem && (graphSystem == null || graphSystem.supportGeneric)) {//Implementing generic parameters
-					var gData = (target as IGenericParameterSystem).GenericParameters.Select(i => new GPData(i.name, i.typeConstraint.type)).ToList();
+					var gData = (target as IGenericParameterSystem).GenericParameters.Select(i => new GPData(i.name, i.typeConstraint?.type, i.classConstraint, i.structConstraint, i.newConstraint)).ToList();
 					if(gData != null) {
 						this.genericParameters = gData;
 					}
@@ -2014,6 +2014,7 @@ namespace MaxyGames {
 			public string name;
 			public string summary;
 			public Type type;
+			public SerializedType serializedType;
 			public RefKind refKind;
 			public List<AData> attributes;
 			public string defaultValue;
@@ -2059,7 +2060,7 @@ namespace MaxyGames {
 						result += "ref ";
 						break;
 				}
-				result += DeclareType(type) + " ";
+				result += (serializedType != null ? Type(serializedType) : DeclareType(type)) + " ";
 				if(string.IsNullOrEmpty(name)) {
 					result += CG.GenerateNewName("parameter");
 				}
@@ -2081,6 +2082,7 @@ namespace MaxyGames {
 			public MPData(ParameterData parameter) {
 				this.name = parameter.name;
 				this.type = parameter.type;
+				this.serializedType = parameter.type;
 				this.refKind = parameter.refKind;
 				this.summary = parameter.summary;
 				if(parameter.hasDefaultValue) {
@@ -2095,16 +2097,27 @@ namespace MaxyGames {
 		public class GPData {
 			public string name;
 			public string type;
+			public SerializedType serializedType;
+			public bool classConstraint;
+			public bool structConstraint;
+			public bool newConstraint;
 
 			public GPData() { }
 			public GPData(string name) {
 				this.name = name;
 			}
-			public GPData(string name, Type type) {
+			public GPData(string name, Type type, bool classConstraint = false, bool structConstraint = false, bool newConstraint = false) {
 				this.name = name;
-				if(type != typeof(object)) {
-					this.type = type.FullName;
+				this.classConstraint = classConstraint;
+				this.structConstraint = structConstraint;
+				this.newConstraint = newConstraint;
+				if(type != null && type != typeof(object)) {
+					this.type = type.FullName ?? type.Name;
 				}
+			}
+			public GPData(string name, SerializedType type, bool classConstraint = false, bool structConstraint = false, bool newConstraint = false)
+				: this(name, type != null && type.isAssigned ? type.type : null, classConstraint, structConstraint, newConstraint) {
+				this.serializedType = type;
 			}
 			public GPData(string name, string type) {
 				this.name = name;
@@ -2120,6 +2133,7 @@ namespace MaxyGames {
 		public class MData {
 			public string name;
 			public Type type;
+			public SerializedType serializedType;
 			public IList<MPData> parameters;
 			public IList<GPData> genericParameters;
 			public List<AData> attributes;
@@ -2192,7 +2206,7 @@ namespace MaxyGames {
 					//The modifier already emitted `extern`, don't duplicate it.
 					result += "extern ";
 				}
-				result += DeclareType(type) + " " + name;
+				result += (serializedType != null ? Type(serializedType) : DeclareType(type)) + " " + name;
 				if(genericParameters != null && genericParameters.Count > 0) {
 					result += "<";
 					for(int i = 0; i < genericParameters.Count; i++) {
@@ -2229,16 +2243,40 @@ namespace MaxyGames {
 				string genericData = null;
 				if(genericParameters != null && genericParameters.Count > 0) {
 					for(int i = 0; i < genericParameters.Count; i++) {
-						if(!string.IsNullOrEmpty(genericParameters[i].type) &&
-							!"object".Equals(genericParameters[i].type) &&
-							!"System.Object".Equals(genericParameters[i].type)) {
-							genericData += "where " + genericParameters[i].name + " : " +
-								ParseType(genericParameters[i].type) + " ";
+						var gp = genericParameters[i];
+						string constraint = null;
+						if(gp.classConstraint) {
+							constraint = "class";
+						}
+						else if(gp.structConstraint) {
+							constraint = "struct";
+						}
+						string parsedConstraint = null;
+						if(gp.serializedType != null && gp.serializedType.isAssigned) {
+							var constraintType = gp.serializedType.type;
+							if(constraintType != null && constraintType != typeof(object)) {
+								parsedConstraint = Type(gp.serializedType);
+							}
+						}
+						else if(!string.IsNullOrEmpty(gp.type) &&
+							!"object".Equals(gp.type) &&
+							!"System.Object".Equals(gp.type)) {
+							parsedConstraint = ParseType(gp.type);
+						}
+						if(!string.IsNullOrEmpty(parsedConstraint)) {
+							constraint = string.IsNullOrEmpty(constraint) ? parsedConstraint : constraint + ", " + parsedConstraint;
+						}
+						if(gp.newConstraint && !gp.structConstraint) {
+							constraint = string.IsNullOrEmpty(constraint) ? "new()" : constraint + ", new()";
+						}
+						if(!string.IsNullOrEmpty(constraint)) {
+							genericData += "where " + gp.name + " : " + constraint + " ";
 						}
 					}
 				}
+				string genericSuffix = string.IsNullOrEmpty(genericData) ? "" : " " + genericData.TrimEnd();
 				if(isExtern || modifier != null && (modifier.Abstract || modifier.Partial && !HasBody())) {
-					result += ");";
+					result += ")" + genericSuffix + ";";
 					if(owner != null && includeGraphInformation) {
 						result = WrapWithInformation(result, owner);
 					}
@@ -2272,9 +2310,9 @@ namespace MaxyGames {
 					owner.graphContainer is IScriptInterface && string.IsNullOrEmpty(contents) ||
 					owner.graphContainer is IReflectionType typeContainer && typeContainer.ReflectionType.IsInterface)) {
 					//In case it is interface
-					return result + ") " + genericData + ";";
+					return result + ")" + genericSuffix + ";";
 				}
-				result += ") " + genericData + "{" + contents.AddTabAfterNewLine(1);
+				result += ")" + genericSuffix + " {" + contents.AddTabAfterNewLine(1);
 				result += "\n}";
 				if(owner != null && includeGraphInformation) {
 					result = WrapWithInformation(result, owner);
@@ -2326,6 +2364,11 @@ namespace MaxyGames {
 				if(genericParameters != null) {
 					this.genericParameters = genericParameters;
 				}
+			}
+
+			public MData(string name, SerializedType returnType, IList<MPData> parameters, IList<GPData> genericParameters = null)
+				: this(name, (Type)returnType, "", parameters, genericParameters) {
+				this.serializedType = returnType;
 			}
 
 			public MData(string name, Type returnType, string code, IList<MPData> parameters, IList<GPData> genericParameters = null) {
@@ -2535,21 +2578,42 @@ namespace MaxyGames {
 			/// skipped.</remarks>
 			public void BuildScript() {
 				scriptBuilder = new StringBuilder();
-				var old = CG.graph;
-				foreach(var (owner, builder) in classes) {
-					IGraph graph = owner as IGraph;
-					if(graph == null) {
-						graph = builder.owner as IGraph;
+				var oldGraph = CG.graph;
+				var nestedChildren = new Dictionary<object, List<KeyValuePair<object, ClassData>>>();
+				var rootBuilders = new List<KeyValuePair<object, ClassData>>();
+				foreach(var pair in classes) {
+					var parent = (pair.Key as IScriptGraphType)?.GetParentType();
+					if(parent != null && classes.ContainsKey(parent)) {
+						if(!nestedChildren.TryGetValue(parent, out var list)) {
+							nestedChildren[parent] = list = new List<KeyValuePair<object, ClassData>>();
+						}
+						list.Add(pair);
 					}
-					if(graph != null) {
-						CG.graph = graph;
+					else {
+						rootBuilders.Add(pair);
 					}
-					var classResult = builder.GenerateCode();
+				}
+				void EmitNested(object owner, ClassData parentBuilder) {
+					if(!nestedChildren.TryGetValue(owner, out var list))
+						return;
+					foreach(var child in list) {
+						EmitNested(child.Key, child.Value);
+						CG.graph = child.Key as IGraph ?? child.Value.owner as IGraph ?? CG.graph;
+						var nestedCode = child.Value.GenerateCode();
+						if(!string.IsNullOrEmpty(nestedCode)) {
+							parentBuilder.RegisterNestedType(nestedCode);
+						}
+					}
+				}
+				foreach(var pair in rootBuilders) {
+					EmitNested(pair.Key, pair.Value);
+					CG.graph = pair.Key as IGraph ?? pair.Value.owner as IGraph ?? oldGraph;
+					var classResult = pair.Value.GenerateCode();
 					if(!string.IsNullOrEmpty(classResult)) {
 						scriptBuilder.Append(classResult.AddLineInEnd());
 					}
 				}
-				CG.graph = old;
+				CG.graph = oldGraph;
 			}
 
 			private int classIndex;

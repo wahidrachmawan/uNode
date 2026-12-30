@@ -55,6 +55,7 @@ namespace MaxyGames.UNode.Editors {
 			uNodeUtility.Init();
 
 			uNodeGUIUtility.onGUIChanged += GUIChanged;
+			uNodeGUIUtility.onGUIChanged += uNodeEditor.GUIChanged;
 
 			#region Bind Init
 			EditorApplication.playModeStateChanged += OnPlayModeChanged;
@@ -853,7 +854,7 @@ namespace MaxyGames.UNode.Editors {
 				else if(obj is IScriptGraph scriptGraph) {
 					foreach(var type in scriptGraph.TypeList) {
 						if(type is GraphAsset graph && graph.GetGraphName() == obj.name) {
-							var nativeType = graph.GetFullGraphName().ToType(false);
+							var nativeType = type is IScriptGraphType scriptType ? scriptType.GetReflectionFullName().ToType(false) : graph.GetFullGraphName().ToType(false);
 							if(nativeType != null && nativeType.IsCastableTo(typeof(MonoBehaviour))) {
 								if(perform) {
 									DoDropComponentType(nativeType, targets.FirstOrDefault());
@@ -868,7 +869,7 @@ namespace MaxyGames.UNode.Editors {
 				}
 				else if(obj is IScriptGraphType scriptGraphType) {
 					if(scriptGraphType is GraphAsset graph && graph.GetGraphName() == obj.name) {
-						var nativeType = graph.GetFullGraphName().ToType(false);
+						var nativeType = scriptGraphType.GetReflectionFullName().ToType(false);
 						if(nativeType != null && nativeType.IsCastableTo(typeof(MonoBehaviour))) {
 							if(perform) {
 								DoDropComponentType(nativeType, targets.FirstOrDefault());
@@ -963,7 +964,7 @@ namespace MaxyGames.UNode.Editors {
 				else if(obj is IScriptGraph scriptGraph) {
 					foreach(var type in scriptGraph.TypeList) {
 						if(type is GraphAsset graph && graph.GetGraphName() == obj.name) {
-							var nativeType = graph.GetFullGraphName().ToType(false);
+							var nativeType = type is IScriptGraphType scriptType ? scriptType.GetReflectionFullName().ToType(false) : graph.GetFullGraphName().ToType(false);
 							if(nativeType != null && nativeType.IsCastableTo(typeof(MonoBehaviour))) {
 								if(perform) {
 									DoDrop(nativeType.Name, (go) => {
@@ -981,7 +982,7 @@ namespace MaxyGames.UNode.Editors {
 				}
 				else if(obj is IScriptGraphType scriptGraphType) {
 					if(scriptGraphType is GraphAsset graph && graph.GetGraphName() == obj.name) {
-						var nativeType = graph.GetFullGraphName().ToType(false);
+						var nativeType = scriptGraphType.GetReflectionFullName().ToType(false);
 						if(nativeType != null && nativeType.IsCastableTo(typeof(MonoBehaviour))) {
 							if(perform) {
 								DoDrop(nativeType.Name, (go) => {

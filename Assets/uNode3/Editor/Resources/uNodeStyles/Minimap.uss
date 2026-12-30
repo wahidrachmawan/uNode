@@ -1,15 +1,21 @@
 .graphElement {
-	border-color: rgba(204, 204, 204, 1);
-	background-color: rgba(63, 63, 63, 0.9);
+	background-color: rgba(36, 36, 36, 0.92);
+	border-color: #333333;
+	border-width: 1px;
+	border-radius: 8px;
 	position: absolute;
 	margin: 0;
-	border-width: 2px;
-	padding-right: 6px;
-	padding-bottom: 6px;
+	padding: 0;
 	width: 200px;
 	height: 180px;
 	max-width: 300px;
 	max-height: 270px;
 	min-width: 100px;
 	min-height: 90px;
+	opacity: 0.72;
+	transition: opacity 0.15s ease-in-out;
+}
+
+.graphElement:hover {
+	opacity: 1;
 }

@@ -270,6 +270,10 @@ namespace MaxyGames.UNode {
 		/// <param name="target"></param>
 		/// <param name="variables"></param>
 		public static void ExecuteFunction(string name, ref GraphInstance instance, IGraph graphReference, MonoBehaviour target, IList<VariableData> variables) {
+			ExecuteFunction(name, null, ref instance, graphReference, target, variables);
+		}
+
+		public static void ExecuteFunction(string name, Type[] genericArguments, ref GraphInstance instance, IGraph graphReference, MonoBehaviour target, IList<VariableData> variables) {
 			if(!Application.isPlaying) {
 				var version = graphReference.GraphData.version;
 				if(instance == null || instance.version != version) {
@@ -281,7 +285,7 @@ namespace MaxyGames.UNode {
 				}
 			}
 			if(instance != null) {
-				var func = graphReference.GetFunction(name);
+				var func = graphReference.GetFunction(name, genericArguments != null ? genericArguments.Length : 0);
 				if(func != null) {
 					if(variables != null) {//This is for set variable value to same with overridden variable in instanced graph
 						foreach(var var in graphReference.GraphData.variableContainer.collections) {
@@ -292,7 +296,7 @@ namespace MaxyGames.UNode {
 							}
 						}
 					}
-					func.Invoke(instance);
+					func.Invoke(instance, genericArguments, null);
 				}
 			}
 		}

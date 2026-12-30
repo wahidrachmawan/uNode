@@ -8,6 +8,7 @@ using UnityEngine.Events;
 
 namespace MaxyGames.UNode.Nodes {
 	[NodeMenu("Flow", "Event Hook", icon = typeof(TypeIcons.EventIcon), inputs = new[] { typeof(Delegate), typeof(UnityEventBase) }, hasFlowInput =true, hasFlowOutput = true)]
+	[Description("Subscribe to a C# event or UnityEvent and run the attached flow each time the event is raised.")]
 	public class EventHook : Node {
 		public ValueInput target { get; set; }
 		public FlowInput register { get; set; }

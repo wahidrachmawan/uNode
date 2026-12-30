@@ -369,7 +369,7 @@ namespace MaxyGames.UNode {
 				return source == destination;
 			if(source is RuntimeType) {
 				if(destination is RuntimeType) {
-					return source == destination;
+					return source == destination || source.Equals(destination);
 				}
 				else {
 					if(IsNativeType(source)) {
@@ -396,27 +396,56 @@ namespace MaxyGames.UNode {
 		}
 
 		/// <summary>
-		/// Is the 'instance' is a valid instance of type 'type'
+		/// Runtime instance compatibility check that also supports uNode generic parameter and fake types.
 		/// </summary>
-		/// <param name="instance"></param>
-		/// <param name="type"></param>
-		/// <returns></returns>
-		public static bool IsValidRuntimeInstance(object instance, RuntimeType type) {
+		public static bool IsInstanceOfType(Type type, object instance) {
+			if(type == null) {
+				return false;
+			}
+			if(type is GenericParameterType genericParameter) {
+				return genericParameter.IsValueCompatible(instance);
+			}
+			if(type is GenericFakeType genericFake) {
+				return genericFake.IsValueCompatible(instance);
+			}
+			if(type is ArrayFakeType arrayFake) {
+				return arrayFake.IsValueCompatible(instance);
+			}
 			return type.IsInstanceOfType(instance);
-			// if (type is RuntimeGraphType graphType) {
-			// 	if (graphType.target is IClassComponent component) {
-			// 		if (instance is IRuntimeComponent runtime) {
-			// 			return component.uniqueIdentifier == runtime.uniqueIdentifier;
-			// 		}
-			// 	} else if (graphType.target is IClassAsset asset) {
-			// 		if (instance is IRuntimeAsset runtime) {
-			// 			return asset.uniqueIdentifier == runtime.uniqueIdentifier;
-			// 		}
-			// 	}
-			// } else {
-			// 	return type.IsInstanceOfType(instance);
-			// }
-			// return false;
+		}
+
+		public static bool IsValidRuntimeInstance(object instance, RuntimeType type) {
+			return IsInstanceOfType(type, instance);
+		}
+
+		public static string InsertAssemblyQualifiedSuffix(string assemblyQualifiedName, string suffix) {
+			if(string.IsNullOrEmpty(assemblyQualifiedName)) {
+				return null;
+			}
+			int depth = 0;
+			for(int i = 0; i < assemblyQualifiedName.Length; i++) {
+				char c = assemblyQualifiedName[i];
+				if(c == '[') {
+					depth++;
+				}
+				else if(c == ']') {
+					depth--;
+				}
+				else if(c == ',' && depth == 0) {
+					return assemblyQualifiedName.Substring(0, i) + suffix + assemblyQualifiedName.Substring(i);
+				}
+			}
+			return assemblyQualifiedName + suffix;
+		}
+
+		public static string FormatTypeName(Type type) {
+			if(type == null || type == typeof(void)) {
+				return "Void";
+			}
+			if(type.IsPrimitive || type.IsArray || type.IsGenericParameter) {
+				return type.Name;
+			}
+			return type.ToString();
 		}
 
 		public static Type MakeByRefType(Type type) {
@@ -456,6 +485,24 @@ namespace MaxyGames.UNode {
 		public static MethodInfo MakeGenericMethod(MethodInfo method, params Type[] typeArguments) {
 			if(typeArguments == null) {
 				throw new ArgumentNullException(nameof(typeArguments));
+			}
+			if(method == null) {
+				throw new ArgumentNullException(nameof(method));
+			}
+			if(method.IsGenericMethodDefinition) {
+				var genericParameters = method.GetGenericArguments();
+				if(typeArguments.Length == genericParameters.Length) {
+					bool same = true;
+					for(int i = 0; i < typeArguments.Length; i++) {
+						if(!ReferenceEquals(typeArguments[i], genericParameters[i]) && !(typeArguments[i] != null && typeArguments[i].Equals(genericParameters[i]))) {
+							same = false;
+							break;
+						}
+					}
+					if(same) {
+						return method;
+					}
+				}
 			}
 			bool flag = false;
 			if(method is not IRuntimeMember) {
@@ -966,6 +1013,27 @@ namespace MaxyGames.UNode {
 		/// </summary>
 		/// <param name="type"></param>
 		/// <returns></returns>
+		public static bool IsGenericParameterType(Type type) {
+			if(type == null) {
+				return false;
+			}
+			if(type.IsGenericParameter) {
+				return true;
+			}
+			if(type.IsArray) {
+				return IsGenericParameterType(type.GetElementType());
+			}
+			if(type.IsGenericType) {
+				var args = type.GetGenericArguments();
+				for(int i = 0; i < args.Length; i++) {
+					if(IsGenericParameterType(args[i])) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
 		public static bool IsNativeType(Type type) {
 			if(type is IRuntimeMember) {
 				if(type.IsByRef)
@@ -1016,6 +1084,33 @@ namespace MaxyGames.UNode {
 				return false;
 			}
 			return true;
+		}
+
+		/// <summary>
+		/// Get a concrete native type that can be used as a fallback for a runtime/fake generic type.
+		/// </summary>
+		public static Type GetNativeFallbackType(Type type) {
+			if(type == null) {
+				return typeof(object);
+			}
+			if(type is GenericParameterType) {
+				return GetDefaultConstraint(type)
+					?? GetDefaultConstraint(type, typeof(int))
+					?? GenericConstraintResolver.FindOrCreateTypeForGenericParameter(type);
+			}
+			var native = GetNativeType(type);
+			if(native != null) {
+				return native;
+			}
+			if(type is GenericFakeType genericFake) {
+				return genericFake.target ?? typeof(object);
+			}
+			if(type is ArrayFakeType arrayFake) {
+				return GetNativeFallbackType(arrayFake.GetElementType()).MakeArrayType();
+			}
+			return GetDefaultConstraint(type)
+				?? GetDefaultConstraint(type, typeof(int))
+				?? typeof(object);
 		}
 
 		/// <summary>
@@ -1521,7 +1616,7 @@ namespace MaxyGames.UNode {
 				return false;
 			if(member.IsNotPublic && flags.HasFlags(BindingFlags.NonPublic) == false)
 				return false;
-			if(source != null && flags.HasFlags(BindingFlags.DeclaredOnly) && member.DeclaringType != source)
+			if(source != null && flags.HasFlags(BindingFlags.DeclaredOnly) && !object.Equals(member.DeclaringType, source))
 				return false;
 			return true;
 		}
@@ -1696,6 +1791,70 @@ namespace MaxyGames.UNode {
 			return false;
 		}
 
+		/// <summary>
+		/// Find a base method that a graph function overrides, supporting generic methods.
+		/// </summary>
+		public static MethodInfo FindBaseMethod(Type type, Function function) {
+			if(type == null || function == null) {
+				return null;
+			}
+			int genericCount = function.genericParameters != null ? function.genericParameters.Length : 0;
+			if(genericCount == 0) {
+				return type.GetMethod(function.name, MemberData.flags, null, function.ParameterTypes, null);
+			}
+			var derivedGenericArgs = new Type[genericCount];
+			for(int i = 0; i < genericCount; i++) {
+				var gp = function.genericParameters[i];
+				derivedGenericArgs[i] = gp != null ? gp.genericType : typeof(object);
+			}
+			var parameters = function.parameters;
+			var methods = type.GetMethods(MemberData.flags);
+			for(int i = 0; i < methods.Length; i++) {
+				var method = methods[i];
+				if(method.Name != function.name) {
+					continue;
+				}
+				if(method.GetGenericArguments().Length != genericCount) {
+					continue;
+				}
+				var baseParameters = method.GetParameters();
+				if(baseParameters.Length != parameters.Count) {
+					continue;
+				}
+				bool match = true;
+				for(int x = 0; x < baseParameters.Length; x++) {
+					var baseParamType = baseParameters[x].ParameterType;
+					var derivedParamType = parameters[x] != null ? parameters[x].Type : null;
+					bool baseByRef = baseParamType.IsByRef;
+					bool derivedByRef = parameters[x] != null && parameters[x].isByRef;
+					if(baseByRef != derivedByRef) {
+						match = false;
+						break;
+					}
+					if(baseByRef) {
+						baseParamType = baseParamType.GetElementType();
+					}
+					var substituted = MemberDataUtility.SubstituteType(baseParamType, derivedGenericArgs);
+					if(!IsTypeEqual(substituted, derivedParamType)) {
+						match = false;
+						break;
+					}
+				}
+				if(!match) {
+					continue;
+				}
+				var baseReturnType = MemberDataUtility.SubstituteType(method.ReturnType, derivedGenericArgs);
+				var derivedReturnType = function.ReturnType();
+				if(!IsTypeEqual(baseReturnType, derivedReturnType)) {
+					if(derivedReturnType == null || baseReturnType == null || !derivedReturnType.IsCastableTo(baseReturnType)) {
+						continue;
+					}
+				}
+				return method;
+			}
+			return null;
+		}
+
 		public static bool IsValidMethodParameter(MethodInfo method, Type parameterType) {
 			if(method != null) {
 				var parameters = method.GetParameters();
@@ -1853,7 +2012,7 @@ namespace MaxyGames.UNode {
 						}
 						if(method.GetGenericArguments().Length == genericType.Length && method.GetParameters().Length == paramsType.Length) {
 							for(int y = 0; y < genericType.Length; y++) {
-								if(genericType[y] == null) {
+								if(genericType[y] == null || genericType[y] is MissingType) {
 									if(throwOnFail) {
 										throw new Exception("Type not found: " + MemberDataUtility.GetGenericName(memberData.Items[i].genericArguments[y]));
 									}
